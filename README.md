@@ -1,8 +1,26 @@
-# steamsales-estimator
+# steamsales-warehouse
 
-只用公开数据估算单款 Steam 游戏的销量，输出估计值、80% 预测区间和置信标签。
+基于 ETL 的 Steam 游戏销量估算与分析系统。在 steamsales-estimator（定稿见 tag `v1.0`）的基础上改造：原项目只用公开数据估算单款游戏的销量，输出估计值、80% 预测区间和置信标签；这里要再加 MySQL 数仓、ETL、FineBI 看板和 Web 展示。正在改造中，下面的命令和成绩都是原项目的估算部分。
 
-设计见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)，公式推导见 [docs/DERIVATIONS.md](docs/DERIVATIONS.md)，决策记录见 [docs/devlog.md](docs/devlog.md)，讲解稿见 [docs/PRESENTATION.md](docs/PRESENTATION.md)。
+设计见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)，选型理由见 [docs/TECH_CHOICES.md](docs/TECH_CHOICES.md)。原项目的文档归档在 [docs/archive/](docs/archive/)，只作参考。
+
+## 结构
+
+```
+crawler → pipeline → analysis → warehouse → web
+采集       清洗       建模        装进 MySQL   展示
+（SQLite）  （SQLite）  （SQLite）
+```
+
+| 目录 | 内容 | 状态 |
+| --- | --- | --- |
+| `crawler/` `pipeline/` `analysis/` `viz/` `query/` `common/` | 采集、清洗、建模、出图、单款查询（原项目） | 已有 |
+| `warehouse/` `sql/` | SQLite → MySQL 星座模型的装载、建表、视图 | 骨架 |
+| `kettle/` | Kettle 装维度表和 CSV 真值表 | 骨架 |
+| `web/` | Flask 网站：单款估算、分析页、浏览页 | 骨架 |
+| `run/` | 一键运行 | 骨架 |
+
+数据库 `data/steam.db` 和冻结模型 `data/models/frozen.joblib` 不入 git。
 
 ## 安装与运行
 
@@ -42,7 +60,7 @@ pytest                                  # 测试
 python -m query <appid>                 # 现场采这一款、重跑清洗，打印估计销量、80% 区间和置信标签（约 1 分钟）
 ```
 
-## 当前进度
+## 估算部分的成绩（`v1.0`）
 
 - **数据**：商店信息、评测计数、评测抽样、价格历史、在线人数（SteamCharts）已采集并清洗。样本表的训练集是 2018 年的 11716 款，信号 A 的四类特征都已算好。
 - **三种方法的五折成绩**（均方根误差、±30% 命中率）：固定倍数 1.018、26.1%；线性回归 0.824、36.3%；树模型 0.699、46.2%（参数已比较选定）。
