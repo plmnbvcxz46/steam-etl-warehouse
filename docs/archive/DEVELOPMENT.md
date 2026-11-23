@@ -88,7 +88,7 @@ common/                                  # 各模块共用的小工具：路径�
 query/                                   # 单款查询入口 python -m query <appid>：记一行、采这一款、重跑清洗、用冻结的模型估算
 tests/                                   # 采集、清洗、样本表、评估、画图的单元测试
 data/                                    # steam.db、models/、logs/ 的内容不入 git（除 raw_* 外可重建）；data/source/ 的原始 CSV（Ars 原件、手填真值表）入 git
-figures/                                 # 生成的图和 dataflow.html（数据流图），入 git；改了画图或分析代码就重画，和代码一起提交
+figures/                                 # 生成的图，入 git；改了画图或分析代码就重画，和代码一起提交
 docs/                                    # 设计（DEVELOPMENT）、推导（DERIVATIONS）、决策记录（devlog）、讲解稿（PRESENTATION）
 ```
 
