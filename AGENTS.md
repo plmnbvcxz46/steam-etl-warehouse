@@ -4,9 +4,9 @@
 
 ## 现状
 
-本仓库从 steamsales-estimator 改造而来（原项目定稿是 tag `v1.0`），要在原有的销量估算基础上，加 MySQL 数仓、ETL、FineBI 看板和 Web 展示，方向还在讨论。
+本仓库从 steamsales-estimator 改造而来（原项目定稿是 tag `v1.0`），要在原有的销量估算基础上，加 MySQL 数仓、ETL、FineBI 看板和 Web 展示。
 
-`docs/archive/` 下是原项目的文档，和现有代码的分层一样，只作参考：可以借鉴，不约束新方向。新设计和人讨论定了再写在 `docs/`。
+`docs/archive/` 下是原项目的文档，和现有代码的分层一样，只作参考：可以借鉴，不约束新方向。`docs/DEVELOPMENT.md` 是改造的设计，同样只作参考：开发中发现更好的做法就直接改，改完回来更新它；大的取舍先和人商量。
 
 ## 约定
 
