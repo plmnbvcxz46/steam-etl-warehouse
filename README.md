@@ -16,7 +16,6 @@ crawler → pipeline → analysis → warehouse → web
 | --- | --- | --- |
 | `crawler/` `pipeline/` `analysis/` `viz/` `query/` `common/` | 采集、清洗、建模、出图、单款查询（原项目） | 已有 |
 | `warehouse/` `sql/` | SQLite → MySQL 星座模型的装载、建表、视图 | 骨架 |
-| `kettle/` | Kettle 装维度表和 CSV 真值表 | 骨架 |
 | `web/` | Flask 网站：单款估算、分析页、浏览页 | 骨架 |
 | `run/` | 一键运行 | 骨架 |
 
