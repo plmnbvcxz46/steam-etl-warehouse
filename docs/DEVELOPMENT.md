@@ -1,82 +1,54 @@
 # 开发文档
 
-改造部分（数仓、ETL、展示）的设计。原项目估算部分的设计见 `docs/archive/DEVELOPMENT.md`，存储选型的理由见 `TECH_CHOICES.md`。
+存储选型的理由见 `TECH_CHOICES.md`。
 
-## 1. 背景信息
+## 1. 业务主线
 
-### 1.1 目标
-
-原项目只有建模这一块，估的是单款游戏卖了多少。改造照参考项目（第 02 组）补上数仓、ETL、FineBI 看板和 Flask 网站。整个业务分成预测和分析两部分：
+项目：Steam 销量/玩家数量预测和分析系统，分预测和分析两部分。
 
 | | 预测 | 分析 |
 |---|---|---|
-| 回答 | 一款游戏到今天卖了多少 | 整体趋势：什么游戏玩家多，各因素怎么影响 k |
-| 怎么做 | Python：原项目的建模和计算，销量 = 评测数 × k | ETL 装进 MySQL 数仓 |
-| 产出 | 建模过程的图（`viz/`，原样保留）；接 Flask 前端做单款预测 | FineBI 看板 |
+| 做什么 | 机器学习建模，估一款游戏卖了多少 | 数仓：探讨销量和各个维度的关系、分布 |
+| 文档 | 原项目做的，见 `docs/archive/DEVELOPMENT.md` | 本文档 |
 
-### 1.2 术语
+现在做的是分析部分。
 
-样本：一款游戏加一个截止日，一切输入只取截止日之前的数据。编号 `sample_id` 形如 `calib:4000:2021-09-20`（组别:appid:截止日）。
+## 2. 数据流
 
-真值 `truth_value`：训练组（`train`，11716 款）是 2018-07-01 的玩家数，来自 Ars Technica 的表；校准组（`calib`，117 款）是公开的销量。两组含义不同，画图时分开或注明。
+建模那条线见 `docs/archive/DEVELOPMENT.md` 的 2.1，这里只写数仓这条。
 
-倍数 k：真值 ÷ 评测数。例：Garry's Mod 截至 2021-09-20 卖了 2000 万份、有 67 万条评测，k ≈ 30。k 就是每条评测背后有几个玩家，反过来 1/k 是评测率：训练组 k 的中位数是 74，约 1.4% 的玩家写评测。k 反映玩家写不写评测，不直接说明卖得好坏；卖得多不多看真值本身。
+```mermaid
+flowchart LR
+    S[(SQLite<br/>steam.db)] -- 装载：取出事实表 --> M[(MySQL<br/>steam_dw)]
+    M --> F[FineBI 看板]
+    W[网页] -- 查一款游戏：先查 --> M
+    W -- MySQL 里没有 --> Q[单款查询<br/>现场采、清洗、套冻结模型]
+    Q <-->|采进、清洗| S
+    Q -- 预测结果 --> M
+    W -- 写反馈 --> M
+    M -- 校验通过：写回真值 --> S
+```
 
-玩家人次：按标签加总玩家数时，一款游戏计入它的前 5 个标签，所以各标签的人次加起来超过总数，不能当市场份额。
+1. 装载：从 SQLite 取出事实表，装进 MySQL。
+2. 分析：FineBI 读 MySQL 画图。
+3. 预测：网页上查一款游戏，先查 MySQL；没有，就走原项目的单款查询（现场把这一款采进 SQLite、清洗、套冻结模型），预测结果写进 MySQL。
+4. 反馈：网页上写反馈，存进 MySQL。校验通过后，MySQL 里更新这次预测的真值，并把这条预测标记为真值，再写回 SQLite。
 
-免费：截止日原价为 0（`price_at_cutoff_usd = 0`），沿用原项目的口径。
-
-事实表：存数，能加、能平均、能比大小，如真值、评测数、价格。维度表：存描述，拿来分组、筛选，如游戏名、标签、语言。查询都可以说成“按维度看事实”，如“按标签看 k 的中位数”。
-
-汇总表和明细事实：汇总表一行是一个样本；明细事实一行更细（一段价格、一个月、一条评测），按截止日汇总起来就是汇总表里的数。例：Garry's Mod 截止日前有 111 段价格，汇总成平均价 9.27 美元、折扣不低于五折的时间占 11%。
-
-拉链表：每行记一个开始时间和一个结束时间，用来保存会变的值的历史；最后一段标为当前。
-
-## 2. 架构
-
-### 2.1 六层
-
-和参考项目（第 02 组）同样分六层，从下往上：
-
-| 层 | 内容 | 来源 |
-|---|---|---|
-| 6 应用展示 | FineBI 看板（整体趋势）、Flask 网站（单款估算） | 新做 |
-| 5 计算分析 | 信号 A、信号 B、融合与校准、特征重要性 | 原项目 |
-| 4 数仓 | MySQL `steam_dw`：销量样本和汇总表、维度、明细事实、ETL 日志、视图 | 新做 |
-| 3 ETL | 抽取（爬虫写 SQLite 原始表）→ 清洗 → 转换（拼宽表）→ 装载（写 MySQL） | 前三步原项目，装载新做 |
-| 2 数据源 | Steam 商店、Steam 评测、SteamCharts、ITAD、Ars Technica、公开销量 | 原项目，已采好 |
-| 1 公共支撑 | Python、PyCharm、`.env` 配置、日志、pytest | 已有 |
-
-### 2.2 分叉
-
-- 起点是原项目的数据流，按表名前缀分三段：`raw_*` 是爬虫采来的原始表；`cleaned_*` 是 pipeline 清洗后的表，最后拼成宽表 `cleaned_samples`，一行一个样本；`result_cv_*` 是模型交叉验证的估计值和成绩。模型只读宽表。
-- 分叉点在宽表 `cleaned_samples` 之后。训练组的真值和游玩时长只在宽表里，清洗表里没有；只装清洗表的话，宏观的图要在 SQL 里把宽表的算法重写一遍。数仓这一路把宽表拆开，再从清洗表补上拼宽表时丢掉的明细：每段价格、每月在线人数、抽到的每条评测。
-
-## 3. 数仓设计
-
-### 3.1 原则
-
-- 销量样本在中心。汇总表用 `sample_id` 连到销量样本，维度和明细事实用 `appid` 连到游戏，每张表都连得到销量。
-- 宽表按 `pipeline/samples/` 的特征模块拆，一个模块一张汇总表；特征的算法只在 Python 里实现一次，SQL 不重写。
-- 原项目算过 8 组特征对 k 的重要性，8 组在数仓里都有落脚处：年龄、评测数在 `fact_sample_sales`，Steam 内购买、好评率在 `fact_sample_review`，价格在 `fact_sample_price`，语言在 `fact_sample_language`，游玩时长在 `fact_sample_play`，标签在 `dim_game_tag`。
-- 画市场的图时，每款游戏取日期最新的那个样本，有真值用真值，没有就用预测值；这条规则写成视图。算 k 只用有真值的样本：预测值本身是"评测数 × 模型的 k"，拿它算 k 等于模型自己证明自己。预测值也不进模型训练，进训练的只有真值。
-- 整体是星座模型：销量样本事实和价格、在线人数、评测三张明细事实共用游戏维度。销量样本事实按特征类别垂直拆成 1 张中心表和 4 张汇总表，用 `sample_id` 关联；`dim_game` → `dim_game_tag` 是一处雪花。垂直拆分是为了按主题分清楚，不是为了性能，1.2 万行用不着分表。
-
-### 3.2 数据表
+## 3. 数仓表
 
 共 12 张，约 370 万行；估算表和反馈表随使用增长。
 
-命名：前缀说明表的角色，`fact_` 存数，`dim_` 存描述；后面说明一行是什么。`sample` 只指样本，`fact_sample_` 开头的表一行一个样本，用 `sample_id` 连在一起。`sample_id` 就是组别、appid、截止日拼成的一列；用它而不用 `(appid, cutoff_date)` 当主键，是为了汇总表只用一列连回中心表。appid 加截止日在各组样本里不重复，中心表上另设唯一约束守住这一点。
+命名：前缀说明表的角色，`fact_` 存数，`dim_` 存描述；后面说明一行是什么。中心表 `fact_sales` 一行是一款游戏在一个截止日的销量；汇总表以 `_summary` 结尾，一行对应中心表的一行，和明细表成对，如 `fact_price_summary` 和 `fact_price_history`。它们用 `sample_id` 连在一起。`sample_id` 沿用宽表 `cleaned_samples` 的主键，是组别、appid、截止日拼成的一列；用它而不用 `(appid, cutoff_date)` 当主键，是为了汇总表只用一列连回中心表。appid 加截止日在各组样本里不重复，中心表上另设唯一约束守住这一点。
 
-**中心和汇总：** 来源 `cleaned_samples`，一个样本一行（`fact_sample_language` 除外）。`train`、`calib` 共 11833 行；此后每预测一款游戏，多一个 `query` 样本（`query:appid:预测当天`）。每个样本在每张汇总表里都有一行，缺数据的列为空。
+**中心和汇总：** 来源 `cleaned_samples`，一个样本一行（`fact_language_summary` 除外）。`train`、`calib` 共 11833 行；此后每预测一款游戏，多一个 `query` 样本（`query:appid:预测当天`）。每个样本在每张汇总表里都有一行，缺数据的列为空。
 
 | 表 | 主键 | 字段 |
 | --- | --- | --- |
-| `fact_sample_sales` | `sample_id`；另设唯一约束 `(appid, cutoff_date)` | `appid`（→ `dim_game`）、`cutoff_date`、`split`（`train` / `calib` / `query`）、`truth_value`（`query` 行先为空，用户给的真值核实采纳后写进来）、`estimate`（预测销量，只有 `query` 行有）、`total_reviews`（截止日前的评测总数）、`game_age_years`（截止日时上架几年；年龄是影响 k 最大的因素，所在模块只算这一列，所以留在中心表） |
-| `fact_sample_review` | `sample_id` | `positive_rate`（好评率）、`steam_purchase_ratio`（Steam 内购买的评测占比） |
-| `fact_sample_language` | `(sample_id, lang_code)` | `lang_name`（中文名，如“简体中文”）、`share`（这种语言的评测占比）。宽表的 14 列 `share_*`（13 种语言加 `other`）转成 14 行，FineBI 才能选一种语言看 k；条数等于 `total_reviews × share`，不另存 |
-| `fact_sample_price` | `sample_id` | `price_at_cutoff_usd`（截止日原价，免费为 0）、`avg_price_usd`（截止日前按天加权的实付价）、`frac_time_cut25`、`frac_time_cut50`、`frac_time_cut75`（截止日前折扣不低于 25%、50%、75% 的时间占比） |
-| `fact_sample_play` | `sample_id` | `charts_total_hours`（截止日前各月在线小时之和）、`playtime_median_hrs`（评测者写评测时游玩小时的加权中位数）、`sample_n`（抽到且有时长的评测条数）。前两列是信号 B 的原料 |
+| `fact_sales` | `sample_id`；另设唯一约束 `(appid, cutoff_date)` | `appid`（→ `dim_game`）、`cutoff_date`、`split`（`train` / `calib` / `query`）、`truth_value`（`query` 行先为空，用户给的真值核实采纳后写进来）、`estimate`（预测销量，只有 `query` 行有）、`total_reviews`（截止日前的评测总数）、`game_age_years`（截止日时上架几年；年龄是影响 k 最大的因素，所在模块只算这一列，所以留在中心表） |
+| `fact_review_summary` | `sample_id` | `positive_rate`（好评率）、`steam_purchase_ratio`（Steam 内购买的评测占比） |
+| `fact_language_summary` | `(sample_id, lang_code)` | `lang_name`（中文名，如“简体中文”）、`share`（这种语言的评测占比）。宽表的 14 列 `share_*`（13 种语言加 `other`）转成 14 行，FineBI 才能按语言分组；条数等于 `total_reviews × share`，不另存 |
+| `fact_price_summary` | `sample_id` | `price_at_cutoff_usd`（截止日原价，免费为 0）、`avg_price_usd`（截止日前按天加权的实付价）、`frac_time_cut25`、`frac_time_cut50`、`frac_time_cut75`（截止日前折扣不低于 25%、50%、75% 的时间占比） |
+| `fact_play_summary` | `sample_id` | `charts_total_hours`（截止日前各月在线小时之和）、`playtime_median_hrs`（评测者写评测时游玩小时的加权中位数）、`sample_n`（抽到且有时长的评测条数）。前两列是信号 B 的原料 |
 
 **维度：**
 
@@ -85,7 +57,7 @@
 | `dim_game` | `appid` | `name`、`release_date`（上架日） | `cleaned_games`，12407 行 |
 | `dim_game_tag` | `(appid, tag_name)` | `tag_rank`（按权重排第几，从 1 开始） | `cleaned_games.tags` 按 `\|` 拆开，约 14.2 万行、421 种标签 |
 
-标签和语言都只有名字、没有别的属性，所以不另设标签维度、语言维度，名字直接放进 `dim_game_tag` 和 `fact_sample_language`。`dim_game_tag` 里一款游戏有几个标签就有几行。按标签分组没有问题，但连上这张表以后不能再数游戏总数，会按标签个数重复计算。
+标签和语言都只有名字、没有别的属性，所以不另设标签维度、语言维度，名字直接放进 `dim_game_tag` 和 `fact_language_summary`。`dim_game_tag` 里一款游戏有几个标签就有几行。按标签分组没有问题，但连上这张表以后不能再数游戏总数，会按标签个数重复计算。
 
 **明细事实：**
 
@@ -99,11 +71,26 @@
 
 | 表 | 主键 | 字段 |
 | --- | --- | --- |
-| `fact_sample_estimate` | `sample_id` | `model_version`、`estimated_at`、`interval_low`、`interval_high`（80% 区间）、`confidence_label`（置信标签）、`signal_a`、`signal_b`（两路信号各自的估计） |
-| `fact_feedback` | `feedback_id`（自增） | 一条意见一行：`sample_id`（→ `fact_sample_sales`，对哪次预测提的）、`submitted_at`、`verdict`（偏高 / 偏低 / 差不多）、`claimed_value`（用户给的真值，可空）、`source_note`（真值的来源说明）、`status`（待核实 / 采纳 / 驳回） |
+| `fact_estimate` | `sample_id` | `model_version`、`estimated_at`、`interval_low`、`interval_high`（80% 区间）、`confidence_label`（置信标签）、`signal_a`、`signal_b`（两路信号各自的估计） |
+| `fact_feedback` | `feedback_id`（自增） | 一条意见一行：`sample_id`（→ `fact_sales`，对哪次预测提的）、`submitted_at`、`verdict`（偏高 / 偏低 / 差不多）、`claimed_value`（用户给的真值，可空）、`source_note`（真值的来源说明）、`status`（待核实 / 采纳 / 驳回） |
 
 **运维表：** 记录 ETL 每次运行的情况，不算核心业务表。字段等 ETL 设计定了再细化。
 
 | 表 | 主键 | 字段 |
 | --- | --- | --- |
 | `etl_log` | `log_id`（自增） | 一次运行装一张表记一行：`table_name`、`started_at`、`finished_at`、`status`（成功 / 失败）、`rows_read`（读了多少行）、`rows_written`（写入多少行）、`rows_dropped`（丢了多少行）、`message`（丢行的原因或失败信息） |
+
+## 4. 视图
+
+FineBI 读视图，不直接读表。视图现查底下的表，新样本和核实过的真值不用重新装载就能进看板。现在每张图先配一个视图，等图都定了再整合。
+
+| 视图 | 一行是 | 字段 | 规则 |
+| --- | --- | --- | --- |
+| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`split`、`cutoff_date`、`sales`、`sales_source`（真值 / 预测值）、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有真值或预测值的行；同一款游戏只留截止日最新的一行；`sales` 有真值用真值，没有用预测值；按 1 万、5 万、10 万、50 万、100 万切成六档 |
+| `v_price` | 市场里有截止日原价的一款游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`price`（截止日原价，免费为 0）、`price_tier`（价格档名）、`price_tier_no`（价格档序号） | `v_market` 用 `sample_id` 连 `fact_price_summary`，去掉没有原价的；分成免费、<$5、$5–10、$10–20、$20–40、$40–60、$60+ 七档，$60+ 的线划在 59，让 59.99 的 3A 落进去。中位数、总数、款数交给 FineBI 分组汇总 |
+| `v_tag` | 市场里一款游戏的一个标签 | `sample_id`、`appid`、`sales`、`sales_source`、`tag_name`、`tag_rank`、`sales_share`（`sales` ÷ 这款游戏取到的标签数） | `v_market` 用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5；`sales_share` 用 `COUNT(*) OVER (PARTITION BY appid)` 平分，按标签加起来等于整个市场。不能用这个视图数游戏总数或加总 `sales`，会重复计算 |
+| `v_discount` | 市场里打过折的一款付费游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`game_age_years`、`discounts_per_year`（一年打几次折）、`avg_cut`（打折时平均降价，%）、`freq_tier`、`freq_tier_no`、`cut_tier`、`cut_tier_no` | 从 `fact_price_history` 取截止日前的各段价格：`LAG` 找出从不打折变成打折的段，次数除以有价格记录的年数，最少按半年算；打折段的降价按天数加权平均，跨截止日的段只算到截止日。连 `fact_sales` 取上架年数，连 `fact_price_summary` 只留原价大于 0 的；从没打过折的不进来。次数按 2、4、8 次切四档，降价按 30%、50%、75% 切四档。"上架 2–6 年"在 FineBI 里过滤 |
+| `v_release` | 市场里有上架日的一款游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`release_month`（上架月份 1–12）、`game_age_years` | `v_market` 连 `dim_game` 取上架日的月份，连 `fact_sales` 取上架年数；没有上架日的不进来，免费游戏也算。"上架 2–6 年"在 FineBI 里过滤 |
+| `v_season` | 一年里的一个月 | `yr`、`mon`、`players`（这个月在线人数合计）、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
+| `v_playtime` | 市场里有带时长评测的一款游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。不读 `fact_play_summary` 里建模用的加权中位数：加权要用每段评测总数，没装进数仓；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。"评测至少 20 条"在 FineBI 里过滤 |
+| `v_language` | 市场里一款游戏的一种语言的一个标签 | `sample_id`、`appid`、`sales`、`sales_source`、`lang_code`、`lang_name`、`share`、`lang_sales`（`sales × share`）、`market_share`（这种语言在全市场的占比）、`tag_name`、`tag_rank` | `v_market` 用 `sample_id` 连 `fact_language_summary`，再用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5。`market_share` 在连标签之前按语言算好，`SUM(lang_sales) / SUM(sales)`，免得标签多的游戏被多算。FineBI 里偏好倍数 = `SUM(lang_sales) / SUM(sales) / AVG(market_share)`；过滤至少 150 款的标签、去掉两个成人内容标签和"其他"等小语种。不能用这个视图数游戏或加总 `sales` |
