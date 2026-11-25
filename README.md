@@ -6,17 +6,11 @@
 
 ## 结构
 
-```
-crawler → pipeline → analysis → warehouse → web
-采集       清洗       建模        装进 MySQL   展示
-（SQLite）  （SQLite）  （SQLite）
-```
-
 | 目录 | 内容 | 状态 |
 | --- | --- | --- |
 | `crawler/` `pipeline/` `analysis/` `viz/` `query/` `common/` | 采集、清洗、建模、出图、单款查询（原项目） | 已有 |
-| `warehouse/` `sql/` | SQLite → MySQL 星座模型的装载、建表、视图 | 骨架 |
-| `web/` | Flask 网站：单款估算、分析页、浏览页 | 骨架 |
+| `warehouse/` `sql/` | SQLite → MySQL 的装载和建表 | 骨架 |
+| `web/` | Flask 网站 | 骨架 |
 | `run/` | 一键运行 | 骨架 |
 
 数据库 `data/steam.db` 和冻结模型 `data/models/frozen.joblib` 不入 git。
