@@ -36,7 +36,7 @@ flowchart LR
 
 ## 3. 数仓表
 
-共 12 张，约 370 万行；估算表和反馈表随使用增长。
+共 11 张，约 370 万行；估算表和反馈表随使用增长。
 
 命名：前缀说明表的角色，`fact_` 存数，`dim_` 存描述；后面说明一行是什么。中心表 `fact_sales` 一行是一款游戏在一个截止日的销量；汇总表以 `_summary` 结尾，一行对应中心表的一行，和明细表成对，如 `fact_price_summary` 和 `fact_price_history`。它们用 `sample_id` 连在一起。`sample_id` 沿用宽表 `cleaned_samples` 的主键，是组别、appid、截止日拼成的一列；用它而不用 `(appid, cutoff_date)` 当主键，是为了汇总表只用一列连回中心表。appid 加截止日在各组样本里不重复，中心表上另设唯一约束守住这一点。
 
@@ -48,7 +48,6 @@ flowchart LR
 | `fact_review_summary` | `sample_id` | `positive_rate`（好评率）、`steam_purchase_ratio`（Steam 内购买的评测占比） |
 | `fact_language_summary` | `(sample_id, lang_code)` | `lang_name`（中文名，如“简体中文”）、`share`（这种语言的评测占比）。宽表的 14 列 `share_*`（13 种语言加 `other`）转成 14 行，FineBI 才能按语言分组；条数等于 `total_reviews × share`，不另存 |
 | `fact_price_summary` | `sample_id` | `price_at_cutoff_usd`（截止日原价，免费为 0）、`avg_price_usd`（截止日前按天加权的实付价）、`frac_time_cut25`、`frac_time_cut50`、`frac_time_cut75`（截止日前折扣不低于 25%、50%、75% 的时间占比） |
-| `fact_play_summary` | `sample_id` | `charts_total_hours`（截止日前各月在线小时之和）、`playtime_median_hrs`（评测者写评测时游玩小时的加权中位数）、`sample_n`（抽到且有时长的评测条数）。前两列是信号 B 的原料 |
 
 **维度：**
 
@@ -63,7 +62,7 @@ flowchart LR
 
 | 表 | 主键 | 字段 | 来源 |
 | --- | --- | --- | --- |
-| `fact_price_history` | `(appid, started_at, regular, price)` | 拉链表，一段价格一行：`price`（实付价）、`regular`（原价）、`cut`（折扣百分比）、`started_at`、`ended_at`、`is_current`（是否当前这一段） | `cleaned_prices`，115 万行 |
+| `fact_price_history` | `(appid, started_at)` | 拉链表，一段价格一行：`price`（实付价）、`regular`（原价）、`cut`（折扣百分比）、`started_at`、`ended_at`、`is_current`（是否当前这一段）。ITAD 有 490 处同一时刻记了两段价格（137 款），装载时留原价高的一段，丢掉的记进 `etl_log` | `cleaned_prices`，115 万行 |
 | `fact_players_monthly` | `(appid, month)` | `avg_players`（当月平均同时在线人数）、`days`（当月天数）、`player_hours`（当月玩家小时） | `cleaned_charts_monthly`，43.5 万行 |
 | `fact_review` | `(appid, cutoff_date, review_id)` | 抽到的评测，一条一行：`window`（截止日前五段时间里的第几段）、`created_at`、`playtime_at_review_min`（写评测时已玩分钟数）、`playtime_forever_min`（至今总分钟数）。不存评测正文 | `raw_reviews`，只装上面各组样本的评测，约 173 万行 |
 
@@ -73,6 +72,8 @@ flowchart LR
 | --- | --- | --- |
 | `fact_estimate` | `sample_id` | `model_version`、`estimated_at`、`interval_low`、`interval_high`（80% 区间）、`confidence_label`（置信标签）、`signal_a`、`signal_b`（两路信号各自的估计） |
 | `fact_feedback` | `feedback_id`（自增） | 一条意见一行：`sample_id`（→ `fact_sales`，对哪次预测提的）、`submitted_at`、`verdict`（偏高 / 偏低 / 差不多）、`claimed_value`（用户给的真值，可空）、`source_note`（真值的来源说明）、`status`（待核实 / 采纳 / 驳回） |
+
+采纳一条反馈，要同时改这条的 `status` 和 `fact_sales` 里那个样本的 `truth_value`，两处放在一个事务里。
 
 **运维表：** 记录 ETL 每次运行的情况，不算核心业务表。字段等 ETL 设计定了再细化。
 
@@ -84,13 +85,15 @@ flowchart LR
 
 FineBI 读视图，不直接读表。视图现查底下的表，新样本和核实过的真值不用重新装载就能进看板。现在每张图先配一个视图，等图都定了再整合。
 
+视图只输出图要用的列：款数用 `appid` 数，`sales_source` 只留在 `v_market`。分档的序号用 `CASE` 算一次，档名用 `ELT(序号, …)` 按序号取，分界只写一遍。
+
 | 视图 | 一行是 | 字段 | 规则 |
 | --- | --- | --- | --- |
-| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`split`、`cutoff_date`、`sales`、`sales_source`（真值 / 预测值）、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有真值或预测值的行；同一款游戏只留截止日最新的一行；`sales` 有真值用真值，没有用预测值；按 1 万、5 万、10 万、50 万、100 万切成六档 |
-| `v_price` | 市场里有截止日原价的一款游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`price`（截止日原价，免费为 0）、`price_tier`（价格档名）、`price_tier_no`（价格档序号） | `v_market` 用 `sample_id` 连 `fact_price_summary`，去掉没有原价的；分成免费、<$5、$5–10、$10–20、$20–40、$40–60、$60+ 七档，$60+ 的线划在 59，让 59.99 的 3A 落进去。中位数、总数、款数交给 FineBI 分组汇总 |
-| `v_tag` | 市场里一款游戏的一个标签 | `sample_id`、`appid`、`sales`、`sales_source`、`tag_name`、`tag_rank`、`sales_share`（`sales` ÷ 这款游戏取到的标签数） | `v_market` 用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5；`sales_share` 用 `COUNT(*) OVER (PARTITION BY appid)` 平分，按标签加起来等于整个市场。不能用这个视图数游戏总数或加总 `sales`，会重复计算 |
-| `v_discount` | 市场里打过折的一款付费游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`game_age_years`、`discounts_per_year`（一年打几次折）、`avg_cut`（打折时平均降价，%）、`freq_tier`、`freq_tier_no`、`cut_tier`、`cut_tier_no` | 从 `fact_price_history` 取截止日前的各段价格：`LAG` 找出从不打折变成打折的段，次数除以有价格记录的年数，最少按半年算；打折段的降价按天数加权平均，跨截止日的段只算到截止日。连 `fact_sales` 取上架年数，连 `fact_price_summary` 只留原价大于 0 的；从没打过折的不进来。次数按 2、4、8 次切四档，降价按 30%、50%、75% 切四档。"上架 2–6 年"在 FineBI 里过滤 |
-| `v_release` | 市场里有上架日的一款游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`release_month`（上架月份 1–12）、`game_age_years` | `v_market` 连 `dim_game` 取上架日的月份，连 `fact_sales` 取上架年数；没有上架日的不进来，免费游戏也算。"上架 2–6 年"在 FineBI 里过滤 |
-| `v_season` | 一年里的一个月 | `yr`、`mon`、`players`（这个月在线人数合计）、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
-| `v_playtime` | 市场里有带时长评测的一款游戏 | `sample_id`、`appid`、`sales`、`sales_source`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。不读 `fact_play_summary` 里建模用的加权中位数：加权要用每段评测总数，没装进数仓；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。"评测至少 20 条"在 FineBI 里过滤 |
-| `v_language` | 市场里一款游戏的一种语言的一个标签 | `sample_id`、`appid`、`sales`、`sales_source`、`lang_code`、`lang_name`、`share`、`lang_sales`（`sales × share`）、`market_share`（这种语言在全市场的占比）、`tag_name`、`tag_rank` | `v_market` 用 `sample_id` 连 `fact_language_summary`，再用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5。`market_share` 在连标签之前按语言算好，`SUM(lang_sales) / SUM(sales)`，免得标签多的游戏被多算。FineBI 里偏好倍数 = `SUM(lang_sales) / SUM(sales) / AVG(market_share)`；过滤至少 150 款的标签、去掉两个成人内容标签和"其他"等小语种。不能用这个视图数游戏或加总 `sales` |
+| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`cutoff_date`、`game_age_years`、`sales`、`sales_source`（真值 / 预测值）、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有真值或预测值的行；同一款游戏只留截止日最新的一行；`sales` 有真值用真值，没有用预测值；按 1 万、5 万、10 万、50 万、100 万切成六档。`sample_id`、`cutoff_date`、`game_age_years` 给下游视图连表和过滤用 |
+| `v_price` | 市场里有截止日原价的一款游戏 | `appid`、`sales`、`price`（截止日原价，免费为 0）、`price_tier`（价格档名）、`price_tier_no`（价格档序号） | `v_market` 用 `sample_id` 连 `fact_price_summary`，去掉没有原价的；分成免费、<$5、$5–10、$10–20、$20–40、$40–60、$60+ 七档，$60+ 的线划在 59，让 59.99 的 3A 落进去。中位数、总数、款数交给 FineBI 分组汇总 |
+| `v_tag` | 市场里一款游戏的一个标签 | `appid`、`sales`、`tag_name`、`sales_share`（`sales` ÷ 这款游戏取到的标签数） | `v_market` 用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5；`sales_share` 用 `COUNT(*) OVER (PARTITION BY appid)` 平分，按标签加起来等于整个市场。不能用这个视图数游戏总数或加总 `sales`，会重复计算 |
+| `v_discount` | 市场里打过折的一款付费游戏 | `appid`、`sales`、`game_age_years`、`discounts_per_year`（一年打几次折）、`avg_cut`（打折时平均降价，%）、`freq_tier`、`freq_tier_no`、`cut_tier`、`cut_tier_no` | 从 `fact_price_history` 取截止日前的各段价格：`LAG` 找出从不打折变成打折的段，次数除以有价格记录的年数，最少按半年算；打折段的降价按天数加权平均，跨截止日的段只算到截止日。上架年数从 `v_market` 带过来，连 `fact_price_summary` 只留原价大于 0 的；从没打过折的不进来。次数按 2、4、8 次切四档，降价按 30%、50%、75% 切四档。"上架 2–6 年"在 FineBI 里过滤 |
+| `v_release` | 市场里有上架日的一款游戏 | `appid`、`sales`、`release_month`（上架月份 1–12）、`game_age_years` | `v_market` 连 `dim_game` 取上架日的月份；没有上架日的不进来，免费游戏也算。"上架 2–6 年"在 FineBI 里过滤 |
+| `v_season` | 一年里的一个月 | `yr`、`mon`、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
+| `v_playtime` | 市场里有带时长评测的一款游戏 | `appid`、`sales`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。建模用的是按段加权的中位数，加权要用每段评测总数，没装进数仓，这里算普通中位数；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。"评测至少 20 条"在 FineBI 里过滤 |
+| `v_language` | 市场里一款游戏的一种语言的一个标签 | `appid`、`sales`、`lang_name`、`lang_sales`（`sales × share`）、`market_share`（这种语言在全市场的占比）、`tag_name` | `v_market` 用 `sample_id` 连 `fact_language_summary`，再用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5。`market_share` 在连标签之前按语言算好，`SUM(lang_sales) / SUM(sales)`，免得标签多的游戏被多算。FineBI 里偏好倍数 = `SUM(lang_sales) / SUM(sales) / AVG(market_share)`；过滤至少 150 款的标签、去掉两个成人内容标签和"其他"等小语种。不能用这个视图数游戏或加总 `sales` |

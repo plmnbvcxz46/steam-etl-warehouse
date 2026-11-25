@@ -64,8 +64,7 @@ flowchart TB
         R["fact_review_summary<br/>好评率、Steam 内购买占比"]
         LG["fact_language_summary<br/>一行销量 × 一种语言"]
         P["fact_price_summary<br/>截止日价格、平均价、打折时间"]
-        PL["fact_play_summary<br/>在线总小时、时长中位数"]
-        W --> S & R & LG & P & PL
+        W --> S & R & LG & P
     end
     subgraph B["维度和明细"]
         CG["cleaned_games"] --> G["dim_game<br/>游戏名、上架日"] & T["dim_game_tag<br/>一款游戏 × 一个标签"]
@@ -88,10 +87,10 @@ flowchart TB
 **图上能读出什么**
 
 - 中心表 `fact_sales` 一行是一款游戏某天的销量，真值和预测值都在这里。
-- 4 张汇总表（评测、语言、价格、游玩）以 `_summary` 结尾，用 `sample_id` 连回中心表。
+- 3 张汇总表（评测、语言、价格）以 `_summary` 结尾，用 `sample_id` 连回中心表。
 - 2 张维度表（游戏、标签）和 3 张明细表（价格历史、月度在线、抽到的评测）用 `appid` 连到游戏。
 - 预测和反馈由网页写入：每预测一次，多一个 `query` 样本。
-- 一共 12 张表、约 370 万行；ETL 日志表另算。
+- 一共 11 张表、约 370 万行；ETL 日志表另算。
 
 ## 3. MySQL
 
@@ -104,13 +103,15 @@ flowchart TB
 | `v_market` | 图 1，也是其他视图的起点 | 一款游戏 | `fact_sales` |
 | `v_price` | 图 2 | 一款游戏 | `v_market`、`fact_price_summary` |
 | `v_tag` | 图 3 | 一款游戏的一个标签 | `v_market`、`dim_game_tag` |
-| `v_discount` | 图 4 | 一款打过折的付费游戏 | `v_market`、`fact_price_history`、`fact_sales`、`fact_price_summary` |
-| `v_release` | 图 5 上半张 | 一款游戏 | `v_market`、`dim_game`、`fact_sales` |
+| `v_discount` | 图 4 | 一款打过折的付费游戏 | `v_market`、`fact_price_history`、`fact_price_summary` |
+| `v_release` | 图 5 上半张 | 一款游戏 | `v_market`、`dim_game` |
 | `v_season` | 图 5 下半张 | 一年里的一个月 | `fact_players_monthly`、`dim_game` |
 | `v_playtime` | 图 6 | 一款游戏 | `v_market`、`fact_review` |
 | `v_language` | 图 7 | 一款游戏的一种语言的一个标签 | `v_market`、`fact_language_summary`、`dim_game_tag` |
 
-12 张表里用到 8 张。没用的 4 张：`fact_estimate`、`fact_feedback` 是网页写入的预测和反馈，不属于市场分析；`fact_play_summary` 是建模的原料，图 6 改从评测明细现算；`fact_review_summary` 里的好评率、Steam 内购买占比规律不干净，没画。
+11 张表里用到 8 张。另外 3 张：`fact_estimate`、`fact_feedback` 是网页写入的预测和反馈，不属于市场分析，用在网页那边：采纳一条反馈，要在一个事务里同时改 `fact_feedback` 的状态和 `fact_sales` 的真值，`fact_feedback.sample_id` 是指向 `fact_sales` 的外键。`fact_review_summary` 里的好评率、Steam 内购买占比看过，规律不干净，没画。
+
+视图只输出图要用的列。款数用 `appid` 数；`sales_source` 只留在 `v_market`，下游视图不带；上架年数在 `v_market` 里带上，下游不用再连一次 `fact_sales`。
 
 ### 3.1 视图 v_market
 
@@ -127,7 +128,8 @@ flowchart LR
 
 | 列 | 是什么 |
 |---|---|
-| `sample_id`、`appid`、`split`、`cutoff_date` | 从 `fact_sales` 原样带过来 |
+| `sample_id`、`appid`、`cutoff_date` | 从 `fact_sales` 原样带过来，下游视图连表用 |
+| `game_age_years` | 截止日时上架几年，图 4、图 5 用它过滤 |
 | `sales` | 销量：有真值用真值，没有用预测值 |
 | `sales_source` | 这一行是真值还是预测值 |
 | `sales_tier` | 档位名，如"1 万以下" |
@@ -135,29 +137,33 @@ flowchart LR
 
 ```sql
 CREATE VIEW v_market AS
-SELECT sample_id, appid, split, cutoff_date, sales,
-       IF(truth_value IS NOT NULL, '真值', '预测值') AS sales_source,
-       CASE WHEN sales < 10000   THEN '1 万以下'
-            WHEN sales < 50000   THEN '1–5 万'
-            WHEN sales < 100000  THEN '5–10 万'
-            WHEN sales < 500000  THEN '10–50 万'
-            WHEN sales < 1000000 THEN '50–100 万'
-            ELSE '100 万以上' END AS sales_tier,
-       CASE WHEN sales < 10000   THEN 1
-            WHEN sales < 50000   THEN 2
-            WHEN sales < 100000  THEN 3
-            WHEN sales < 500000  THEN 4
-            WHEN sales < 1000000 THEN 5
-            ELSE 6 END AS sales_tier_no
-FROM (
+WITH latest AS (
     SELECT s.*, COALESCE(truth_value, estimate) AS sales,
            ROW_NUMBER() OVER (PARTITION BY appid
                               ORDER BY cutoff_date DESC) AS rn
     FROM fact_sales s
     WHERE truth_value IS NOT NULL OR estimate IS NOT NULL
-) t
-WHERE rn = 1;
+),
+tiered AS (
+    SELECT l.*,
+           CASE WHEN sales < 10000   THEN 1
+                WHEN sales < 50000   THEN 2
+                WHEN sales < 100000  THEN 3
+                WHEN sales < 500000  THEN 4
+                WHEN sales < 1000000 THEN 5
+                ELSE 6 END AS sales_tier_no
+    FROM latest l
+    WHERE rn = 1
+)
+SELECT sample_id, appid, cutoff_date, game_age_years, sales,
+       IF(truth_value IS NOT NULL, '真值', '预测值') AS sales_source,
+       ELT(sales_tier_no, '1 万以下', '1–5 万', '5–10 万',
+           '10–50 万', '50–100 万', '100 万以上') AS sales_tier,
+       sales_tier_no
+FROM tiered;
 ```
+
+`ELT(n, …)` 取后面第 n 个字符串。档位的分界只在 `CASE` 里写一遍，档名按序号取，改分界时不会对错位。后面几个视图的档都这么写。
 
 现在 11801 行，全是真值：网页还没把预测值写进来。
 
@@ -165,36 +171,35 @@ WHERE rn = 1;
 
 给图 2 用。在 `v_market` 上连 `fact_price_summary`，取截止日原价，再贴上价格档。
 
-还是一款游戏一行，不在视图里按档算好：中位数、玩家总数、款数都交给 FineBI 分组汇总。MySQL 没有求中位数的函数，在视图里算要绕一大圈；一款一行也方便以后按档再筛，比如只看真值。
+还是一款游戏一行，不在视图里按档算好：中位数、玩家总数、款数都交给 FineBI 分组汇总。MySQL 没有求中位数的函数，在视图里算要绕一大圈；一款一行、留着原价，以后想换档位的分界也方便。
 
 | 列 | 是什么 |
 |---|---|
-| `sample_id`、`appid`、`sales`、`sales_source` | 从 `v_market` 带过来 |
+| `appid`、`sales` | 从 `v_market` 带过来 |
 | `price` | 截止日原价，免费为 0 |
 | `price_tier` | 价格档名，如"$10–20" |
 | `price_tier_no` | 价格档序号 1–7，排序用，也用它把免费单独染色 |
 
 ```sql
 CREATE VIEW v_price AS
-SELECT m.sample_id, m.appid, m.sales, m.sales_source,
-       p.price_at_cutoff_usd AS price,
-       CASE WHEN p.price_at_cutoff_usd = 0  THEN '免费'
-            WHEN p.price_at_cutoff_usd < 5  THEN '<$5'
-            WHEN p.price_at_cutoff_usd < 10 THEN '$5–10'
-            WHEN p.price_at_cutoff_usd < 20 THEN '$10–20'
-            WHEN p.price_at_cutoff_usd < 40 THEN '$20–40'
-            WHEN p.price_at_cutoff_usd < 59 THEN '$40–60'
-            ELSE '$60+' END AS price_tier,
-       CASE WHEN p.price_at_cutoff_usd = 0  THEN 1
-            WHEN p.price_at_cutoff_usd < 5  THEN 2
-            WHEN p.price_at_cutoff_usd < 10 THEN 3
-            WHEN p.price_at_cutoff_usd < 20 THEN 4
-            WHEN p.price_at_cutoff_usd < 40 THEN 5
-            WHEN p.price_at_cutoff_usd < 59 THEN 6
-            ELSE 7 END AS price_tier_no
-FROM v_market m
-JOIN fact_price_summary p ON p.sample_id = m.sample_id
-WHERE p.price_at_cutoff_usd IS NOT NULL;
+WITH tiered AS (
+    SELECT m.appid, m.sales, p.price_at_cutoff_usd AS price,
+           CASE WHEN p.price_at_cutoff_usd = 0  THEN 1
+                WHEN p.price_at_cutoff_usd < 5  THEN 2
+                WHEN p.price_at_cutoff_usd < 10 THEN 3
+                WHEN p.price_at_cutoff_usd < 20 THEN 4
+                WHEN p.price_at_cutoff_usd < 40 THEN 5
+                WHEN p.price_at_cutoff_usd < 59 THEN 6
+                ELSE 7 END AS price_tier_no
+    FROM v_market m
+    JOIN fact_price_summary p ON p.sample_id = m.sample_id
+    WHERE p.price_at_cutoff_usd IS NOT NULL
+)
+SELECT appid, sales, price,
+       ELT(price_tier_no, '免费', '<$5', '$5–10', '$10–20',
+           '$20–40', '$40–60', '$60+') AS price_tier,
+       price_tier_no
+FROM tiered;
 ```
 
 现在 11739 行。查不到截止日原价的 62 款不进来。
@@ -207,15 +212,13 @@ WHERE p.price_at_cutoff_usd IS NOT NULL;
 
 | 列 | 是什么 |
 |---|---|
-| `sample_id`、`appid`、`sales`、`sales_source` | 从 `v_market` 带过来 |
+| `appid`、`sales` | 从 `v_market` 带过来 |
 | `tag_name` | 标签名 |
-| `tag_rank` | 这个标签在这款游戏里按权重排第几，1–5 |
 | `sales_share` | `sales` ÷ 这款游戏取到的标签数 |
 
 ```sql
 CREATE VIEW v_tag AS
-SELECT m.sample_id, m.appid, m.sales, m.sales_source,
-       t.tag_name, t.tag_rank,
+SELECT m.appid, m.sales, t.tag_name,
        m.sales / COUNT(*) OVER (PARTITION BY m.appid) AS sales_share
 FROM v_market m
 JOIN dim_game_tag t ON t.appid = m.appid
@@ -231,11 +234,13 @@ WHERE t.tag_rank <= 5;
 - **一年打几次折**：价格历史是一段一段的，用 `LAG` 看上一段，从不打折变成打折算一次，再除以截止日前有价格记录的年数，不足半年按半年算。
 - **打折时平均降价多少**：只看打折的那几段，按每段的天数加权平均。跨过截止日的那一段只算到截止日。
 
-再连 `fact_sales` 带上上架年数，连 `fact_price_summary` 只留截止日原价大于 0 的付费游戏。从没打过折的游戏没有平均降价，不进来。"只看上架 2–6 年"放在 FineBI 里过滤，不写死在视图里。
+价格历史装载时已经去重：ITAD 有 490 处同一时刻记了两段价格，不去重的话 `LAG` 排不出先后，天数也会算两遍。
+
+上架年数从 `v_market` 带过来；再连 `fact_price_summary`，只留截止日原价大于 0 的付费游戏。从没打过折的游戏没有平均降价，不进来。"只看上架 2–6 年"放在 FineBI 里过滤，不写死在视图里。
 
 | 列 | 是什么 |
 |---|---|
-| `sample_id`、`appid`、`sales`、`sales_source` | 从 `v_market` 带过来 |
+| `appid`、`sales` | 从 `v_market` 带过来 |
 | `game_age_years` | 截止日时上架几年，FineBI 用它过滤 |
 | `discounts_per_year` | 一年打几次折 |
 | `avg_cut` | 打折时平均降价多少，单位 % |
@@ -245,70 +250,68 @@ WHERE t.tag_rank <= 5;
 ```sql
 CREATE VIEW v_discount AS
 WITH seg AS (
-    SELECT m.sample_id, m.cutoff_date, h.started_at, h.cut,
+    SELECT m.appid, m.cutoff_date, h.started_at, h.cut,
            TIMESTAMPDIFF(SECOND, h.started_at,
                LEAST(COALESCE(h.ended_at, m.cutoff_date), m.cutoff_date)) / 86400 AS days,
-           LAG(h.cut, 1, 0) OVER (PARTITION BY m.sample_id
+           LAG(h.cut, 1, 0) OVER (PARTITION BY m.appid
                                   ORDER BY h.started_at) AS prev_cut
     FROM v_market m
     JOIN fact_price_history h
       ON h.appid = m.appid AND h.started_at < m.cutoff_date
 ),
 per_game AS (
-    SELECT sample_id,
+    SELECT appid,
            SUM(cut > 0 AND prev_cut = 0)
              / GREATEST(DATEDIFF(MAX(cutoff_date), MIN(started_at)) / 365, 0.5)
              AS discounts_per_year,
            SUM(IF(cut > 0, cut * days, 0)) / NULLIF(SUM(IF(cut > 0, days, 0)), 0)
              AS avg_cut
     FROM seg
-    GROUP BY sample_id
+    GROUP BY appid
+),
+tiered AS (
+    SELECT m.appid, m.sales, m.game_age_years,
+           d.discounts_per_year, d.avg_cut,
+           CASE WHEN d.discounts_per_year < 2 THEN 1
+                WHEN d.discounts_per_year < 4 THEN 2
+                WHEN d.discounts_per_year < 8 THEN 3
+                ELSE 4 END AS freq_tier_no,
+           CASE WHEN d.avg_cut <= 30 THEN 1
+                WHEN d.avg_cut <= 50 THEN 2
+                WHEN d.avg_cut <= 75 THEN 3
+                ELSE 4 END AS cut_tier_no
+    FROM v_market m
+    JOIN per_game d           ON d.appid = m.appid
+    JOIN fact_price_summary p ON p.sample_id = m.sample_id
+    WHERE p.price_at_cutoff_usd > 0 AND d.avg_cut IS NOT NULL
 )
-SELECT m.sample_id, m.appid, m.sales, m.sales_source, s.game_age_years,
-       d.discounts_per_year, d.avg_cut,
-       CASE WHEN d.discounts_per_year < 2 THEN '一年不到 2 次'
-            WHEN d.discounts_per_year < 4 THEN '2–4 次'
-            WHEN d.discounts_per_year < 8 THEN '4–8 次'
-            ELSE '8 次以上' END AS freq_tier,
-       CASE WHEN d.discounts_per_year < 2 THEN 1
-            WHEN d.discounts_per_year < 4 THEN 2
-            WHEN d.discounts_per_year < 8 THEN 3
-            ELSE 4 END AS freq_tier_no,
-       CASE WHEN d.avg_cut <= 30 THEN '30% 以内'
-            WHEN d.avg_cut <= 50 THEN '31–50%'
-            WHEN d.avg_cut <= 75 THEN '51–75%'
-            ELSE '75% 以上' END AS cut_tier,
-       CASE WHEN d.avg_cut <= 30 THEN 1
-            WHEN d.avg_cut <= 50 THEN 2
-            WHEN d.avg_cut <= 75 THEN 3
-            ELSE 4 END AS cut_tier_no
-FROM v_market m
-JOIN per_game d           ON d.sample_id = m.sample_id
-JOIN fact_sales s         ON s.sample_id = m.sample_id
-JOIN fact_price_summary p ON p.sample_id = m.sample_id
-WHERE p.price_at_cutoff_usd > 0 AND d.avg_cut IS NOT NULL;
+SELECT appid, sales, game_age_years, discounts_per_year, avg_cut,
+       ELT(freq_tier_no, '一年不到 2 次', '2–4 次', '4–8 次', '8 次以上') AS freq_tier,
+       freq_tier_no,
+       ELT(cut_tier_no, '30% 以内', '31–50%', '51–75%', '75% 以上') AS cut_tier,
+       cut_tier_no
+FROM tiered;
 ```
 
 `LAG` 的默认值给 0，所以上架第一段就在打折，也就是首发折扣，算一次。现在约 1.07 万行，上架 2–6 年的 4012 款。
 
 ### 3.5 视图 v_release
 
-给图 5 上半张用。在 `v_market` 上连 `dim_game` 取上架日，只留月份；再连 `fact_sales` 带上上架年数。免费游戏也在里面，"只看上架 2–6 年"放在 FineBI 里过滤。
+给图 5 上半张用。在 `v_market` 上连 `dim_game` 取上架日，只留月份；上架年数从 `v_market` 带过来。免费游戏也在里面，"只看上架 2–6 年"放在 FineBI 里过滤。
 
 | 列 | 是什么 |
 |---|---|
-| `sample_id`、`appid`、`sales`、`sales_source` | 从 `v_market` 带过来 |
+| `appid`、`sales` | 从 `v_market` 带过来 |
 | `release_month` | 上架月份 1–12，本身就是数字，FineBI 直接按它排序 |
 | `game_age_years` | 截止日时上架几年，FineBI 用它过滤 |
 
 ```sql
 CREATE VIEW v_release AS
-SELECT m.sample_id, m.appid, m.sales, m.sales_source,
+SELECT m.appid, m.sales,
        MONTH(g.release_date) AS release_month,
-       s.game_age_years
+       m.game_age_years
 FROM v_market m
-JOIN dim_game g   ON g.appid = m.appid
-JOIN fact_sales s ON s.sample_id = m.sample_id
+JOIN dim_game g ON g.appid = m.appid
 WHERE g.release_date IS NOT NULL;
 ```
 
@@ -325,8 +328,7 @@ WHERE g.release_date IS NOT NULL;
 | 列 | 是什么 |
 |---|---|
 | `yr`、`mon` | 年、月 |
-| `players` | 这个月这些游戏的平均在线人数加起来 |
-| `vs_year_avg` | 比当年月平均多多少，0.06 就是多 6%，负数是少 |
+| `vs_year_avg` | 这个月的在线人数比当年月平均多多少，0.06 就是多 6%，负数是少 |
 
 ```sql
 CREATE VIEW v_season AS
@@ -339,7 +341,7 @@ WITH monthly AS (
     WHERE g.release_date < MAKEDATE(CAST(LEFT(p.month, 4) AS UNSIGNED) - 2, 1)
     GROUP BY yr, mon
 )
-SELECT yr, mon, players,
+SELECT yr, mon,
        players / AVG(players) OVER (PARTITION BY yr) - 1 AS vs_year_avg
 FROM monthly
 WHERE yr IN (SELECT yr FROM monthly GROUP BY yr HAVING COUNT(*) = 12);
@@ -351,7 +353,7 @@ WHERE yr IN (SELECT yr FROM monthly GROUP BY yr HAVING COUNT(*) = 12);
 
 给图 6 用。一款游戏一行，从评测明细 `fact_review` 现算：这款游戏的评测者写评测时已经玩了几小时，取中位数。
 
-`fact_play_summary` 里本来就有一列时长中位数，但那是建模用的加权中位数：评测按截止日前的五段时间抽，每段最多 100 条，各段一共有多少条不一样，所以按段加权。每段的评测总数没装进数仓，视图里算不出同样的数。视图就在明细上算普通中位数，和加权的相关系数 0.98，92% 的游戏相差不到 20%，按档画出来几乎一样。
+建模时用的是加权中位数：评测按截止日前的五段时间抽，每段最多 100 条，各段一共有多少条不一样，所以按段加权。每段的评测总数没装进数仓，视图就在明细上算普通中位数，和加权的相关系数 0.98，92% 的游戏相差不到 20%，按档画出来几乎一样。
 
 MySQL 没有求中位数的函数，用窗口函数算：
 
@@ -361,7 +363,7 @@ MySQL 没有求中位数的函数，用窗口函数算：
 
 | 列 | 是什么 |
 |---|---|
-| `sample_id`、`appid`、`sales`、`sales_source` | 从 `v_market` 带过来 |
+| `appid`、`sales` | 从 `v_market` 带过来 |
 | `review_n` | 有时长的评测条数，FineBI 用它过滤 |
 | `playtime_hrs` | 写评测时游玩小时的中位数 |
 | `playtime_tier` | 时长档名，如"2–5 小时" |
@@ -370,39 +372,38 @@ MySQL 没有求中位数的函数，用窗口函数算：
 ```sql
 CREATE VIEW v_playtime AS
 WITH r AS (
-    SELECT m.sample_id, m.appid, m.sales, m.sales_source,
+    SELECT m.appid, m.sales,
            f.playtime_at_review_min / 60 AS hrs,
-           ROW_NUMBER() OVER (PARTITION BY m.sample_id
+           ROW_NUMBER() OVER (PARTITION BY m.appid
                               ORDER BY f.playtime_at_review_min) AS rn,
-           COUNT(*) OVER (PARTITION BY m.sample_id) AS review_n
+           COUNT(*) OVER (PARTITION BY m.appid) AS review_n
     FROM v_market m
     JOIN fact_review f
       ON f.appid = m.appid AND f.cutoff_date = m.cutoff_date
     WHERE f.playtime_at_review_min IS NOT NULL
 ),
 per_game AS (
-    SELECT sample_id, appid, sales, sales_source, review_n,
-           AVG(hrs) AS playtime_hrs
+    SELECT appid, sales, review_n, AVG(hrs) AS playtime_hrs
     FROM r
     WHERE rn IN (FLOOR((review_n + 1) / 2), CEIL((review_n + 1) / 2))
-    GROUP BY sample_id, appid, sales, sales_source, review_n
+    GROUP BY appid, sales, review_n
+),
+tiered AS (
+    SELECT g.*,
+           CASE WHEN playtime_hrs < 1  THEN 1
+                WHEN playtime_hrs < 2  THEN 2
+                WHEN playtime_hrs < 5  THEN 3
+                WHEN playtime_hrs < 10 THEN 4
+                WHEN playtime_hrs < 20 THEN 5
+                WHEN playtime_hrs < 50 THEN 6
+                ELSE 7 END AS playtime_tier_no
+    FROM per_game g
 )
-SELECT sample_id, appid, sales, sales_source, review_n, playtime_hrs,
-       CASE WHEN playtime_hrs < 1  THEN '不到 1 小时'
-            WHEN playtime_hrs < 2  THEN '1–2 小时'
-            WHEN playtime_hrs < 5  THEN '2–5 小时'
-            WHEN playtime_hrs < 10 THEN '5–10 小时'
-            WHEN playtime_hrs < 20 THEN '10–20 小时'
-            WHEN playtime_hrs < 50 THEN '20–50 小时'
-            ELSE '50 小时以上' END AS playtime_tier,
-       CASE WHEN playtime_hrs < 1  THEN 1
-            WHEN playtime_hrs < 2  THEN 2
-            WHEN playtime_hrs < 5  THEN 3
-            WHEN playtime_hrs < 10 THEN 4
-            WHEN playtime_hrs < 20 THEN 5
-            WHEN playtime_hrs < 50 THEN 6
-            ELSE 7 END AS playtime_tier_no
-FROM per_game;
+SELECT appid, sales, review_n, playtime_hrs,
+       ELT(playtime_tier_no, '不到 1 小时', '1–2 小时', '2–5 小时', '5–10 小时',
+           '10–20 小时', '20–50 小时', '50 小时以上') AS playtime_tier,
+       playtime_tier_no
+FROM tiered;
 ```
 
 条数是奇数时，`(review_n + 1) / 2` 正好是整数，向下、向上取整都是它，留一条；是偶数时，比如 4 条，得 2.5，留第 2、3 条。现在 11800 行：市场里有 1 款一条带时长的评测都没有。评测至少 20 条的 8262 款。这个视图每次要扫一遍 `fact_review`，FineBI 刷新嫌慢的话，改用抽取模式，先把数据拉进 FineBI 自己的缓存。
@@ -415,18 +416,16 @@ FROM per_game;
 
 | 列 | 是什么 |
 |---|---|
-| `sample_id`、`appid`、`sales`、`sales_source` | 从 `v_market` 带过来 |
-| `lang_code`、`lang_name` | 语言代码和中文名，如 `schinese`、"简体中文" |
-| `share` | 这款游戏的评测里，这种语言占多少 |
-| `lang_sales` | `sales × share`，这款游戏大约有多少这种语言的玩家 |
+| `appid`、`sales` | 从 `v_market` 带过来 |
+| `lang_name` | 语言的中文名，如"简体中文" |
+| `lang_sales` | `sales` 乘这款游戏的评测里这种语言的占比，就是这款游戏大约有多少这种语言的玩家 |
 | `market_share` | 这种语言在全市场占多少，按玩家加权 |
-| `tag_name`、`tag_rank` | 标签和它排第几，1–5 |
+| `tag_name` | 标签，取前 5 个 |
 
 ```sql
 CREATE VIEW v_language AS
 WITH lang AS (
-    SELECT m.sample_id, m.appid, m.sales, m.sales_source,
-           l.lang_code, l.lang_name, l.share,
+    SELECT m.appid, m.sales, l.lang_code, l.lang_name,
            m.sales * l.share AS lang_sales
     FROM v_market m
     JOIN fact_language_summary l ON l.sample_id = m.sample_id
@@ -436,9 +435,7 @@ lang_market AS (
     FROM lang
     GROUP BY lang_code
 )
-SELECT g.sample_id, g.appid, g.sales, g.sales_source,
-       g.lang_code, g.lang_name, g.share, g.lang_sales, k.market_share,
-       t.tag_name, t.tag_rank
+SELECT g.appid, g.sales, g.lang_name, g.lang_sales, k.market_share, t.tag_name
 FROM lang g
 JOIN lang_market k  ON k.lang_code = g.lang_code
 JOIN dim_game_tag t ON t.appid = g.appid
@@ -458,7 +455,7 @@ FineBI 读 MySQL 里的视图，画销量和各个维度的关系、分布。一
 | 4.3 标签 | 做什么类型 | 矩形树图 |
 | 4.4 打折 | 上架后怎么打折 | 热力图 |
 | 4.5 上架月份 | 几月上架 | 上下两张柱状图 |
-| 4.6 游玩时长 | 做多耐玩 | 柱状图 |
+| 4.6 游玩时长 | 做多耐玩 | 折线图 |
 | 4.7 语言 | 先做哪种语言 | 热力图 |
 
 **口径**：所有游戏合在一起当作整个市场，不区分截止日。市场里既有真值，也有网页预测出来的预测值；预测值经反馈核实后换成真值。这些数来自不同日期，单看某一款会有偏差；但项目在运行：新游戏写进样本、网页反馈采纳的真值，都会让市场越来越大、真值越来越多，看板会逐渐被校准。
@@ -502,7 +499,7 @@ xychart-beta horizontal
 
 图：FineBI 截图，到时候插入。
 
-气泡图，读视图 `v_price`（3.2）。一个泡是一个价格档：横轴是每款销量的中位数，代表一款游戏的竞争力，用对数刻度；纵轴是这一档所有游戏的玩家加起来，代表市场；泡的大小是游戏数，鼠标移上去显示款数。免费单独用橙色，其余是蓝色。
+气泡图，读视图 `v_price`（3.2）。一个泡是一个价格档：横轴是每款销量的中位数，代表一款游戏的竞争力，用对数刻度；纵轴是这一档所有游戏的玩家加起来，代表市场；泡的大小是游戏数，鼠标移上去显示款数。免费单独用灰色，其余是蓝色。免费和 $20–40 两个泡几乎叠在一起，标签一个放上、一个放下。
 
 | 档 | 游戏数 | 每款销量中位数 | 玩家总数 |
 |---|---|---|---|
@@ -514,7 +511,7 @@ xychart-beta horizontal
 | $40–60 | 71 | 10.2 万 | 0.17 亿 |
 | $60+ | 68 | 24.6 万 | 0.67 亿 |
 
-按截止日原价分档。Steam 的标价都以 .99 结尾，3A 的标准价是 59.99，所以 $40–60 和 $60+ 的线划在 59。现在的截止日都在 2018 年，那时 3A 还是 59.99；以后 69.99 的新游戏进来，也落在 $60+。
+按截止日原价分档。Steam 的标价都以 .99 结尾，3A 的标准价是 59.99，所以 $40–60 和 $60+ 的线划在 59。现在的截止日绝大多数在 2018 年，那时 3A 还是 59.99；以后 69.99 的新游戏进来，也落在 $60+。
 
 **图上能读出什么**
 
@@ -562,7 +559,7 @@ $40–60 和 $60+ 各只有七十款左右，中位数会受个别游戏影响�
 
 图：FineBI 截图，到时候插入。
 
-热力图，读视图 `v_discount`（3.4）。只看上架 2–6 年的付费游戏，在 FineBI 里过滤：太新的还没来得及打折。行是一年打几次折，列是打折时平均降价多少，格子的颜色是每款销量的中位数，越深越能卖；鼠标移上去显示款数。
+热力图，读视图 `v_discount`（3.4）。只看上架 2–6 年的付费游戏，在 FineBI 里过滤：太新的还没来得及打折。行是一年打几次折，列是打折时平均降价多少，格子的颜色是每款销量的中位数，越深越能卖；鼠标移上去显示款数。款数不到 30 的格子置灰，颜色不作数，一共 3 格。
 
 | 一年打几次 \ 平均降价 | 30% 以内 | 31–50% | 51–75% | 75% 以上 | 整行 |
 |---|---|---|---|---|---|
@@ -583,7 +580,7 @@ $40–60 和 $60+ 各只有七十款左右，中位数会受个别游戏影响�
 
 **结论**：卖得好的游戏，靠的是跟着大促勤打折、降到半价左右，不是一味往深里砍。
 
-这不全是打折带来销量：卖得好的游戏，发行商也更有动力参加每一次活动；一年打不到 2 次的，很多是开发者已经不怎么经营了。首发一周内打折的中位数 1.29 万，不打的 1.09 万，差别不大，所以没画。款数很少的格子不可靠，要看悬停里的款数。
+这不全是打折带来销量：卖得好的游戏，发行商也更有动力参加每一次活动；一年打不到 2 次的，很多是开发者已经不怎么经营了。首发一周内打折的中位数 1.29 万，不打的 1.09 万，差别不大，所以没画。
 
 ### 4.5 上架月份
 
@@ -624,7 +621,7 @@ $40–60 和 $60+ 各只有七十款左右，中位数会受个别游戏影响�
 
 图：FineBI 截图，到时候插入。
 
-柱状图，读视图 `v_playtime`（3.7）。横轴是评测者写评测时已经玩了几小时，取这款游戏的中位数，分七档；柱高是每款销量的中位数，从几千到上百万，纵轴用对数刻度；鼠标移上去显示款数和玩家合计。只看评测至少 20 条的游戏，在 FineBI 里过滤：评测太少，时长的中位数靠不住。
+折线图，读视图 `v_playtime`（3.7）。横轴是评测者写评测时已经玩了几小时，取这款游戏的中位数，分七档；每档一个点，高度是每款销量的中位数，从几千到上百万，纵轴用对数刻度；鼠标移上去显示款数和玩家合计。七档从短到长有先后，连成线看得出一路往上；柱子放在对数轴上长短不代表大小，所以不用柱状图。只看评测至少 20 条的游戏，在 FineBI 里过滤：评测太少，时长的中位数靠不住。
 
 | 档 | 游戏数 | 每款销量中位数 | 占游戏 | 占玩家 |
 |---|---|---|---|---|
