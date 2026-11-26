@@ -255,7 +255,7 @@ def build_samples(conn):
             )
             row.update(store_features(cutoff_date, release_date, tags))
             # 没有价格历史的游戏给空列表，五列都会是空
-            row.update(price_features(price_segments.get(appid, []), cutoff_date))
+            row.update(price_features(price_segments.get(appid, []), cutoff_date, appid))
             # SteamCharts 没收录的游戏给空列表，总小时为空
             row.update(
                 charts_features(monthly_hours.get(appid, []), release_date, cutoff_date)

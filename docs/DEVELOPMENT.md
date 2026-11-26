@@ -1,229 +1,120 @@
 # 开发文档
 
-改造的设计文档，**只作参考，不约束实现**：开发中发现更好的做法就直接改，改完回来更新本文。标"初稿"的节讨论得更少，变动的可能更大。原项目的设计见 `docs/archive/DEVELOPMENT.md`，选型理由见 `TECH_CHOICES.md`。
+存储选型的理由见 `TECH_CHOICES.md`。
 
-## 1. 目标与范围
+## 1. 业务主线
 
-在原项目（估算单款 Steam 游戏销量，定稿见 tag `v1.0`）的基础上，补齐"数据转换 → MySQL 数仓 → 可视化"这后半段：
+项目：Steam 销量/玩家数量预测和分析系统，分预测和分析两部分。
 
-- 把 SQLite 里清洗和建模的结果，转换装载进 MySQL，组织成星座模型；
-- 装载支持增量、价格做 SCD2、每次装载写 ETL 日志；
-- 在 MySQL 里用视图做描述性分析，供 FineBI 看板和 Flask 网站使用；
-- 采集端补上已采游戏的增量刷新（见"采集增量刷新"）。
+| | 预测 | 分析 |
+|---|---|---|
+| 做什么 | 机器学习建模，估一款游戏卖了多少 | 数仓：探讨销量和各个维度的关系、分布 |
+| 文档 | 原项目做的，见 `docs/archive/DEVELOPMENT.md` | 本文档 |
 
-范围以示范项目（第02组）做过的内容为准，另加 Kettle。不做的见"暂不做"。
+现在做的是分析部分。
 
 ## 2. 数据流
 
-带"（新）"的是改造要加的部分，其余是原项目已有的。
+建模那条线见 `docs/archive/DEVELOPMENT.md` 的 2.1，这里只写数仓这条。
 
-```
-【数据获取】crawler/
-  Steam 商店、评测接口（JSON）
-  SteamCharts（网页）             ──→ 解析、校验 ──→ SQLite ODS：raw_* 表
-  IsThereAnyDeal（JSON）                            （续采、事务、采集日志 raw_crawl_log）
-  Gamalytic 对照表（网页）
-  data/source/ 下的 CSV（Ars 2018 玩家数表、手填真值表）
-                     │
-【清洗】pipeline/：只留游戏、上架日取最早值、价格变动点转成时间段、
-                  在线人数转成玩家小时、截止日截断防泄露、构造 8 组特征
-                     │
-                     ▼
-              SQLite DWD：cleaned_* 表、样本宽表
-                     │
-【分析和建模】analysis/：对照方法、树模型、信号 B、融合、校准、冻结模型
-                     │
-                     ▼
-              SQLite：result_* 表 + 冻结模型；viz/ 画 PNG 图
-                     │
-【数据转换】（新）
-   Python + PyMySQL（warehouse/）：事实表、价格 SCD2、增量水位线、检查点
-   Kettle（kettle/）：读 SQLite → 日期、游戏、标签维度；读 CSV → 真值表
-   两条装载路线都写进同一张 ETL 日志表
-                     │
-                     ▼
-【数据仓库】（新）MySQL，星座模型
-   维度：游戏、标签（加桥接表）、日期
-   事实：评测快照、月度在线人数、价格（SCD2）、销量估算
-   DWS/ADS：SQL 视图、索引
-                     │
-【展示】（新）
-   FineBI ← 读 MySQL 视图 → 看板
-   Flask（web/）← 读 MySQL 视图 → ECharts 分析页、浏览页
-              └→ 调 query/ → SQLite 里现场采集、清洗、估算 → 增量装进 MySQL → 页面显示结果
+```mermaid
+flowchart LR
+    S[(SQLite<br/>steam.db)] -- 装载：取出事实表 --> M[(MySQL<br/>steam_dw)]
+    M --> F[FineBI 看板]
+    W[网页] -- 查一款游戏：先查 --> M
+    W -- MySQL 里没有 --> Q[单款查询<br/>现场采、清洗、套冻结模型]
+    Q <-->|采进、清洗| S
+    Q -- 预测结果 --> M
+    W -- 写反馈 --> M
+    M -- 校验通过：写回真值 --> S
 ```
 
-原则：
+1. 装载：从 SQLite 取出事实表，装进 MySQL。
+2. 分析：FineBI 读 MySQL 画图。
+3. 预测：网页上查一款游戏，先查 MySQL；没有，就走原项目的单款查询（现场把这一款采进 SQLite、清洗、套冻结模型），预测结果写进 MySQL。
+4. 反馈：网页上写反馈，存进 MySQL。校验通过后，MySQL 里更新这次预测的真值，并把这条预测标记为真值，再写回 SQLite。
 
-- 入口是接口，数据直接进 SQLite；文件只用在它本来就是文件的地方（`data/source/` 下的两个 CSV）。
-- 先分析，后进 MySQL：MySQL 存整合好的维度和事实（含模型结果），描述性分析用 SQL 视图在 MySQL 里做。
-- 单向流动：SQLite → MySQL，MySQL 不回写 SQLite，删掉后可以从 SQLite 重新装出来。
+## 3. 数仓表
 
-## 3. 模块与目录
+共 11 张，约 362 万行；估算表和反馈表随使用增长。
 
-原有模块不动（`crawler`、`pipeline`、`analysis`、`viz`、`query`、`common`、`tests`），只在采集端加增量刷新。新加的：
+命名：前缀说明表的角色，`fact_` 存数，`dim_` 存描述；后面说明一行是什么。中心表 `fact_sales` 一行是一款游戏在一个截止日的销量；汇总表以 `_summary` 结尾，一行对应中心表的一行，和明细表成对，如 `fact_price_summary` 和 `fact_price_history`。它们用 `sample_id` 连在一起。`sample_id` 沿用宽表 `cleaned_samples` 的主键，是组别、appid、截止日拼成的一列；用它而不用 `(appid, cutoff_date)` 当主键，是为了汇总表只用一列连回中心表。appid 加截止日在各组样本里不重复，中心表上另设唯一约束守住这一点。
 
-| 目录 | 职责 | 依赖 |
+**中心和汇总：** 来源 `cleaned_samples`，一个样本一行（`fact_language_summary` 除外）。`train`、`calib` 共 11833 行，另有 2 个之前在命令行查过的 `query` 样本，还没有预测值；此后每预测一款游戏，多一个 `query` 样本（`query:appid:预测当天`）。每个样本在每张汇总表里都有一行，缺数据的列为空。
+
+| 表 | 主键 | 字段 |
 | --- | --- | --- |
-| `warehouse/` | MySQL 建库建表、从 SQLite 读、拆成维度和事实写进 MySQL、价格 SCD2、增量水位线和检查点、ETL 日志、建视图和索引 | 只读 SQLite，只写 MySQL；可用 `common` |
-| `sql/` | 建表、视图、索引的 `.sql` 文件。`warehouse/` 执行它们；也可以单独拿去 MySQL 里执行，方便截图和贴进报告 | 无 |
-| `kettle/` | Kettle 的转换（`.ktr`）和作业（`.kjb`）文件 | 读 SQLite 和 `data/source/` 的 CSV，写 MySQL |
-| `web/` | Flask 网站：单款估算页、分析页、浏览页 | 读 MySQL；估算页调 `query` |
-| `run/` | 一键运行入口，分阶段跑完整条链 | 按顺序调各模块的入口 |
+| `fact_sales` | `sample_id`；另设唯一约束 `(appid, cutoff_date)` | `appid`（→ `dim_game`）、`cutoff_date`、`split`（`train` / `calib` / `query`）、`truth_value`（`query` 行先为空，用户给的真值核实采纳后写进来）、`estimate`（预测销量，只有 `query` 行有）、`total_reviews`（截止日前的评测总数）、`game_age_years`（截止日时上架几年；年龄是影响 k 最大的因素，所在模块只算这一列，所以留在中心表） |
+| `fact_review_summary` | `sample_id` | `positive_rate`（好评率）、`steam_purchase_ratio`（Steam 内购买的评测占比） |
+| `fact_language_summary` | `(sample_id, lang_code)` | `lang_name`（中文名，如“简体中文”）、`share`（这种语言的评测占比）。宽表的 14 列 `share_*`（13 种语言加 `other`）转成 14 行，FineBI 才能按语言分组；条数等于 `total_reviews × share`，不另存 |
+| `fact_price_summary` | `sample_id` | `price_at_cutoff_usd`（截止日原价，免费为 0。ITAD 偶尔把原价记成别的包：Team Fortress 2 一直免费，2018-05-30 到 11-07 却被记成 19.99，正好盖住训练集的截止日。原价跳出去又原样跳回来、不超过 180 天的一截算记错，清洗建样本表时改用前后的原价，日志里逐个记下；现在改了 82 个训练样本，模型按改过的重训过）、`avg_price_usd`（截止日前按天加权的实付价）、`frac_time_cut25`、`frac_time_cut50`、`frac_time_cut75`（截止日前折扣不低于 25%、50%、75% 的时间占比） |
 
-依赖方向：`crawler → pipeline → analysis → warehouse → web`，`viz` 和 `query` 照旧。`warehouse` 不反向调用前面的模块；`web` 调 `query` 是唯一的例外（现场估算）。
+**维度：**
 
-## 4. 数据仓库（初稿）
-
-### 4.1 分层
-
-| 层 | 存在哪 | 内容 |
-| --- | --- | --- |
-| ODS 原始层 | SQLite `raw_*` | 采集原样落地 |
-| DWD 明细层（建模用） | SQLite `cleaned_*`、`result_*` | 清洗后的明细、样本宽表、模型成绩 |
-| DIM 维度层 | MySQL | 游戏、标签、日期维度 |
-| DWD 明细层（事实表） | MySQL | 评测快照、在线人数、价格、销量估算 |
-| DWS / ADS 汇总和应用层 | MySQL 视图 | 给 FineBI 和网站用的汇总 |
-
-### 4.2 星座模型
-
-几张事实表共用游戏维度和日期维度。
-
-```
-        fact_review_snapshot      fact_charts_monthly
-                     \               /
-  dim_date ──────── dim_game ──── bridge_game_tag ──── dim_tag
-                     /               \
-            fact_price（SCD2）     fact_estimate
-```
-
-| 表 | 粒度 | 来源（SQLite） | 行数（2026-11-16 快照） |
+| 表 | 主键 | 字段 | 来源 |
 | --- | --- | --- | --- |
-| `dim_game` | 一款游戏一行 | `cleaned_games`（加商店信息里的是否免费） | 12,407 |
-| `dim_tag` | 一个标签一行 | `raw_tag_names` | 446 |
-| `bridge_game_tag` | 一款游戏的一个标签一行，带权重排名 | `raw_store_tags`（只留 `cleaned_games` 里的游戏） | ≤ 144,641 |
-| `dim_date` | 一天一行，带年、季、月、是否 2019-11 评测政策变化后 | 生成，覆盖数据的最早到最晚日期 | 约 5,200 |
-| `fact_review_snapshot` | 一款游戏一个截止日一行：评测数、好评数、Steam 内购买数、13 种语言评测数 | `cleaned_review_counts` | 11,887 |
-| `fact_charts_monthly` | 一款游戏一个月一行：月均在线、当月天数、玩家小时 | `cleaned_charts_monthly` | 435,098 |
-| `fact_price` | 一款游戏的一个价格时间段一行：原价、实付价、折扣、生效时间、失效时间、是否当前 | `cleaned_prices` | 1,146,131 |
-| `fact_estimate` | 一个样本（游戏 + 截止日）一行：真值、估计值、80% 区间、置信标签 | 待定，见"待定问题" | — |
+| `dim_game` | `appid` | `name`、`release_date`（上架日） | `cleaned_games`，12407 行 |
+| `dim_game_tag` | `(appid, tag_name)` | `tag_rank`（按权重排第几，从 1 开始） | `cleaned_games.tags` 按 `\|` 拆开，约 14.2 万行、421 种标签 |
 
-运维表：`etl_log`（每次装载一行）、`etl_checkpoint`（每张表的水位线）。
+标签和语言都只有名字、没有别的属性，所以不另设标签维度、语言维度，名字直接放进 `dim_game_tag` 和 `fact_language_summary`。`dim_game_tag` 里一款游戏有几个标签就有几行。按标签分组没有问题，但连上这张表以后不能再数游戏总数，会按标签个数重复计算。
 
-字段明细、主外键、索引在实现时写进 `sql/` 的建表文件，本文只写到粒度。
+**明细事实：**
 
-### 4.3 装载
+| 表 | 主键 | 字段 | 来源 |
+| --- | --- | --- | --- |
+| `fact_price_history` | `(appid, started_at)` | 拉链表，一段价格一行：`price`（实付价）、`regular`（原价）、`cut`（折扣百分比）、`started_at`、`ended_at`、`is_current`（是否当前这一段）。ITAD 有 490 处同一时刻记了两段价格（137 款），装载时留原价高的一段，丢掉的记进 `etl_log` | `cleaned_prices`，115 万行 |
+| `fact_players_monthly` | `(appid, month)` | `avg_players`（当月平均同时在线人数）、`days`（当月天数）、`player_hours`（当月玩家小时） | `cleaned_charts_monthly`，43.5 万行 |
+| `fact_review` | `(appid, cutoff_date, review_id)` | 抽到的评测，一条一行：`window_no`（截止日前五段时间里的第几段；`window` 是 MySQL 的保留字，所以改名）、`created_at`、`playtime_at_review_min`（写评测时已玩分钟数）、`playtime_forever_min`（至今总分钟数）。不存评测正文 | `raw_reviews`，只装上面各组样本的评测，约 173 万行 |
 
-- **两条路线**：日期、游戏、标签维度和 CSV 真值由 Kettle 装；事实表由 Python（PyMySQL）装。两条都写 `etl_log`。
-- **全量和增量**：第一次全量；之后按 `etl_checkpoint` 里记的水位线（源数据的 `fetched_at`），只处理新采的游戏和数据。
-- **幂等**：按业务主键"有则更新、无则插入"，同一批数据重复装载结果不变。
-- **价格 SCD2**：同一款游戏来了新的价格变动，把原来的当前行的失效时间填上、标成非当前，再插入新行。
-- **事务**：一张表一批写完再提交；失败回滚，`etl_log` 记失败原因。
-- **单款**：`web` 现场估算一款游戏后，只对这一款做一次增量装载。
+**预测和反馈：** 一款游戏被预测后才有，由 Flask 网站写入。每预测一次就是一个新的 `query` 样本，估计值放在中心表的 `estimate` 列，其余信息放在下面这张表，一个样本一行。
 
-### 4.4 视图（初稿）
-
-| 视图 | 回答什么 |
-| --- | --- |
-| 倍数 k 按标签、年代、价格带分组 | 同样一条评测，不同游戏对应多少销量 |
-| 价格结构 | 各价格带的游戏数量、折扣频率和力度 |
-| 在线人数生命周期 | 发售后在线人数怎么衰减，按类型、年代对比 |
-| 打折与在线人数 | 打折的月份在线人数有没有涨（价格事实和在线人数事实按游戏、月份关联） |
-| 估算排行 | 按标签、年份看估算销量的分布 |
-| 模型误差 | 哪类游戏估得准，置信标签实际命中率 |
-
-没有逐月销量数据，"哪个阶段卖得好"只能用在线人数和评测活跃度代替，视图和看板上写成"在线人数""评测活跃度"，不写成"销量"。
-
-## 5. 展示（初稿）
-
-两路分工：FineBI 做市场多维分析（数仓的描述性分析，回答"Steam 市场是什么样的"）；网页围绕估算（回答"这款游戏卖了多少、为什么是这个数、有多可信"）。
-
-数据时间跨度不同，决定了能画什么：价格（2012-09 到 2026-11）和在线人数（2012-07 到 2026-10）有完整时间序列；评测数和真值基本是 2018-07-01 的横截面（训练集），另有校准集和查询过的游戏；游戏信息和标签是采集时（2026-11）的状态。
-
-### 5.1 FineBI 看板
-
-图形界面操作，由人手工完成，截图放大作业的 `06.FineBI可视化/`。
-
-| 看板 | 内容 |
-| --- | --- |
-| 市场总览 | 指标卡（游戏数、标签数、价格变动记录数、在线人数月份数）；各年份上架游戏数；免费和付费占比；常见标签；价格带分布 |
-| 评测与倍数 k（2018 横截面） | 评测数和玩家数散点（对数坐标）；倍数 k 按评测数分档、标签、上架年份的分布；评测语言构成 |
-| 价格与折扣 | 各年份平均折扣力度和打折频率；各标签的折扣习惯；钻取到单款的价格阶梯图（读 SCD2 价格表） |
-| 在线人数与生命周期 | 发售后第 N 个月相对首月的衰减，按标签、年代对比；全站月均在线趋势；打折月份和不打折月份的在线人数对比 |
-| ETL 运维 | 每次装载的时间、耗时、各表行数、成败（读 `etl_log`） |
-
-### 5.2 网站（`web/`）
-
-Flask 加 ECharts，不做登录。
-
-- **单款估算页**：输入 AppID，调 `query` 现场估算，完成后对这一款增量装载。把估算过程逐层展示：
-  1. 计算链条：评测数 R → 树模型的 ln k → 校准（γ0、β、年龄修正）→ 信号 A；在线总小时 H ÷ 人均时长 h ÷ 评测数 → 信号 B；按评测数所在档的权重融合（A、B 各占多少）→ 估计销量 = R × k。
-  2. 80% 区间：上下倍数，有 B、没 B 各不相同。
-  3. 置信标签和理由：两路相差多少倍、评测数是否达到 500 条。
-  4. 输入特征：8 组特征的数值，及在训练集里的百分位（SQL 在数仓里算）。
-  5. 同类参照：同标签、同评测数档、有真值的游戏的倍数 k 分布，标出这一款的位置。
-- **游戏档案页**：一款游戏在数仓里的全部信息：价格阶梯图、在线人数曲线、评测快照、历次估算结果。
-- **模型页**：三种方法对比、留一法误差、置信标签各档的实际命中率（读结果表）。
-
-接口：`/api/estimate/<appid>` 返回上面全部内容的 JSON，页面用 ECharts 画。为此 `query` 的估算函数要改成返回全部中间结果（现在只返回估计值、区间和分歧，中间值算了但没交出来），命令行输出不变。每次估算连同中间值写进 `fact_estimate`。
-
-注意：模型输出的是估计值和区间，不是概率；融合里 A、B 各占多少是权重，页面上写"权重"或"占比"。逐款的"每个特征贡献多少"现在没有（原项目只有全局的特征重要性），要做得另加 SHAP 之类的方法，列为时间够再做。
-
-## 6. 一键运行（初稿）
-
-`python -m run` 按阶段跑，默认跳过采集（全量采集要很久），从清洗跑到装载和出图。
-
-| 阶段 | 做什么 | 默认 |
+| 表 | 主键 | 字段 |
 | --- | --- | --- |
-| crawl | 采集（已采的自动跳过） | 跳过，`--with-crawl` 才跑 |
-| pipeline | 清洗、建样本表 | 跑 |
-| analysis | 建模、校准、冻结模型；参数比较这类实验可跳过 | 跑核心的 |
-| load | SQLite → MySQL 装载 | 跑 |
-| viz | 出图 | 跑 |
+| `fact_estimate` | `sample_id` | `model_version`、`estimated_at`、`interval_low`、`interval_high`（80% 区间）、`confidence_label`（置信标签）、`signal_a`、`signal_b`（两路信号各自的估计） |
+| `fact_feedback` | `feedback_id`（自增） | 一条意见一行：`sample_id`（→ `fact_sales`，对哪次预测提的）、`submitted_at`、`verdict`（偏高 / 偏低 / 差不多）、`claimed_value`（用户给的真值，可空）、`source_note`（真值的来源说明）、`status`（待核实 / 采纳 / 驳回） |
 
-`--from <阶段>` 从某一阶段开始，比如 `--from load` 只重装数仓。每个阶段的开始、结束、耗时写日志。
+采纳一条反馈，要同时改这条的 `status` 和 `fact_sales` 里那个样本的 `truth_value`，两处放在一个事务里。
 
-## 7. 采集增量刷新（计划做）
+**运维表：** 记录 ETL 每次运行的情况，不算核心业务表。
 
-现在价格历史和在线人数的采集日志只以游戏编号为 key，采过一次就永远跳过；评测数和评测抽样以"游戏 + 截止日"为 key，换截止日就会重采。要补的是前两项的刷新。
-
-- **触发**：`python -m crawler --refresh` 重采超过 N 天没刷新的游戏（判断依据是 `raw_crawl_log.fetched_at`）；单款查询对查的那一款总是刷新到当天。
-- **价格**：ITAD 请求的 `since` 参数现在写死为 2000 年，改成这款游戏已有的最后一次变动时刻，只取之后的新变动，追加写入。
-- **在线人数**：网页每次都给全部月份，取整页，只插入比库里最后一个月更新的整月。
-
-必须一起处理的三点：
-
-1. **只追加、不删除**：576 款游戏的 SteamCharts 页面已经撤掉，数据来自早期存档。刷新遇到"未收录"时保留原有数据，只记日志。
-2. **价格最后一段的结束时间**：清洗时最后一段的结束时间现在取这款游戏的采集时刻（整段重写时同一款所有行的采集时刻相同）。改成追加后，要取采集日志里这款游戏最近一次刷新的时间，`pipeline/prices.py` 跟着改。
-3. **边界去重**：`since` 可能把边界时刻那条也返回，写入前过滤掉不晚于已有最后时刻的行，用测试守住。
-
-## 8. 暂不做
-
-| 事项 | 为什么不做 |
-| --- | --- |
-| 评测文本分析（示范项目用 DeepSeek 做了新闻分析） | 原项目不存评测正文，要改采集重采，时间不划算 |
-| 网站登录注册 | 和主题无关 |
-| 商店信息刷新 | 上架日、标签基本不变 |
-
-## 9. 待定问题
-
-1. **`fact_estimate` 的数据从哪来**：结果表里只有交叉验证的逐款预测（`result_cv_predictions`，部分实验才写），没有每款游戏的最终估算值。候选：用冻结的模型对训练集、校准集每款各算一遍；或者只放校准集的留一法结果加查询过的游戏。
-2. **真值放哪**：Ars 2018 玩家数（13,275 款）和 Gamalytic 公开销量（118 条）是做成一张真值事实表，还是并进 `fact_estimate`。
-3. **评测抽样（`raw_reviews`，174 万行）进不进数仓**：只有时长，没有正文；进的话能做"评测时间分布"，不进能省装载时间。
-4. **Kettle 和 Python 的分界**：哪些表由 Kettle 装，最后按演示效果定。
-
-## 10. 与参考项目（第02组）对照
-
-| 环节 | 参考项目 | 本项目 |
+| 表 | 主键 | 字段 |
 | --- | --- | --- |
-| 数据来源 | 生成的假数据（JSON）加少量爬取 | 真实接口和网页，外加 2 个现成 CSV |
-| 原始数据落在哪 | JSON 文件 | SQLite `raw_*` |
-| 清洗结果放哪 | MySQL 和 CSV | SQLite `cleaned_*` |
-| 分析在 MySQL 前还是后 | 后：从 MySQL 和 CSV 读 | 前：在 SQLite 上做 |
-| MySQL 里有什么 | 明细表、分析结果表、4 个视图 | 星座模型（3 维度 + 4 事实）、DWS/ADS 视图、ETL 日志 |
-| SCD2 | 用户联系方式 | 价格 |
-| 增量 | 按订单的更新时间 | 按采集时间 `fetched_at` 的水位线 |
-| 转换工具 | 只有 Python | Python（PyMySQL）加 Kettle |
-| 展示 | FineBI；网页贴 PNG | FineBI；网页用 ECharts 读 MySQL；外加单款现场估算 |
+| `etl_log` | `log_id`（自增） | 一次运行装一张表记一行：`table_name`、`started_at`、`finished_at`、`status`（成功 / 失败）、`rows_read`（读了多少行）、`rows_written`（写入多少行）、`rows_dropped`（丢了多少行）、`message`（丢行的原因或失败信息） |
 
-老师的高分思路是"爬虫 → 清洗、分析 → 分析后的数据 → 数据转换（kettle/编程）→ MySQL → FineBI"，本项目的顺序与它一致。
+## 4. 视图
+
+FineBI 读视图，原始表只在自助数据集里连进来。视图现查底下的表，新样本和核实过的真值不用重新装载就能进看板。需要窗口函数、对 170 万行的 `fact_review` 求中位数、或者分好几步才能算出来的，写成 SQL 视图，一共 5 个。只是连几张表再分组的，FineBI 自己能做，不写视图，在 FineBI 里用自助数据集建在 `v_market` 加原始表上（见本节末）。
+
+视图只输出图要用的列：款数用 `appid` 数，`sales_source` 只留在 `v_market`。分档的序号用 `CASE` 算一次，档名用 `ELT(序号, …)` 按序号取，分界只写一遍。
+
+| 视图 | 一行是 | 字段 | 规则 |
+| --- | --- | --- | --- |
+| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`cutoff_date`、`game_age_years`、`sales`、`sales_source`（真值 / 预测值）、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有真值或预测值的行；同一款游戏只留截止日最新的一行；`sales` 有真值用真值，没有用预测值；按 1 万、5 万、10 万、50 万、100 万切成六档。`sample_id`、`cutoff_date`、`game_age_years` 给下游视图连表和过滤用 |
+| `v_discount` | 市场里打过折的一款付费游戏 | `appid`、`sales`、`game_age_years`、`discounts_per_year`（一年打几次折）、`avg_cut`（打折时平均降价，%）、`freq_tier`、`freq_tier_no`、`cut_tier`、`cut_tier_no` | 从 `fact_price_history` 取截止日前的各段价格：`LAG` 找出从不打折变成打折的段，次数除以有价格记录的年数，最少按半年算；打折段的降价按天数加权平均，跨截止日的段只算到截止日。上架年数从 `v_market` 带过来，连 `fact_price_summary` 只留原价大于 0 的；从没打过折的不进来。次数按 2、4、8 次切四档，降价按 30%、50%、75% 切四档。"上架 2–6 年"在 FineBI 里过滤 |
+| `v_season` | 一年里的一个月 | `yr`、`mon`、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
+| `v_playtime` | 市场里带时长的评测至少 20 条的一款游戏 | `appid`、`sales`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。建模用的是按段加权的中位数，加权要用每段评测总数，没装进数仓，这里算普通中位数；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。只留评测至少 20 条的：评测太少，时长的中位数靠不住。这条写在视图里，FineBI 组件里过滤不了明细行 |
+| `v_language` | 市场里一款游戏的一种语言的一个标签 | `appid`、`sales`、`lang_name`、`lang_sales`（`sales × share`）、`market_share`（这种语言在全市场的占比）、`tag_name` | `v_market` 用 `sample_id` 连 `fact_language_summary`，再用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5。`market_share` 在连标签之前按语言算好，`SUM(lang_sales) / SUM(sales)`，免得标签多的游戏被多算。FineBI 里偏好倍数 = `SUM(lang_sales) / SUM(sales) / AVG(market_share)`；过滤至少 150 款的标签、去掉两个成人内容标签和"其他"等小语种。不能用这个视图数游戏或加总 `sales` |
+
+**FineBI 自助数据集：** 价格档、标签、上架月份三张图只是连表加分组，FineBI 直接做，都建在 `v_market` 上。
+
+| 数据集 | 对应的图 | 步骤 |
+| --- | --- | --- |
+| `价格` | 图 2 | `v_market` → 其他表添加列 `fact_price_summary` 的 `price_at_cutoff_usd`（按 `sample_id` 对应）→ 新增赋值列 `price_tier`，分成免费、<$5、$5–10、$10–20、$20–40、$40–60、$60+ 七档（免费是价格等于 0，$60+ 的线划在 59，让 59.99 的 3A 落进去）→ 过滤掉没有价格的 |
+| `标签` | 图 3 | `v_market` 左右合并 `dim_game_tag`（按 `appid`）→ 过滤 `tag_rank` ≤ 5 → 新增汇总列：每个 `appid` 的标签数 → 新增列 `sales_share` = `sales` ÷ 标签数。一款游戏的销量平分给它的几个标签，按标签加起来等于整个市场；不能用这个数据集数游戏总数或加总 `sales`，会重复计算 |
+| `上架月份` | 图 5 上半张 | `v_market` → 其他表添加列 `dim_game` 的 `release_date`（按 `appid`）→ 过滤 `release_date` 不为空、`game_age_years` 在 2–6 之间 → 新增列 `release_month` = `MONTH(release_date)` |
+
+## 5. 装载
+
+`python -m warehouse` 依次：建表（`sql/01_tables.sql`，已有的表不动）、逐张装载（`warehouse/load.py`）、建视图（`sql/02_views.sql`），最后打印各表行数。可以随时重跑。
+
+```mermaid
+flowchart LR
+    S[(SQLite)] --> D["维度<br/>dim_game、dim_game_tag"] --> C["中心和汇总<br/>fact_sales 和 3 张 _summary"] --> X["明细<br/>价格、在线、评测"] --> V["建视图"]
+```
+
+先装维度，再装中心表，最后装挂在它们下面的表，外键才对得上。
+
+- **一张表一个事务**：写完才提交，出错就回滚，这张表保持上一次的样子。每张表在 `etl_log` 记一行：读了多少、写了多少、丢了多少、为什么丢。
+- **重跑不冲掉网页写的数据**：`dim_game`、`fact_sales` 和 3 张汇总表有就更新、没有就插入，不删行；`fact_sales` 的 `estimate` 不动，SQLite 里真值为空时也不覆盖 MySQL 里已有的真值。`dim_game_tag` 和 3 张明细表没有别的表指向它们，每次在一个事务里整张删掉重装。
+- **对不上外键的行不装**：价格历史、月度在线里有些游戏不在 `dim_game`（清洗时筛掉的），装载时丢掉，记进 `etl_log`，现在分别约 3.7 万行、7530 行。
+- **其他转换**：标签按 `|` 拆开、去掉首尾空格；语言占比的 14 列转成 14 行；价格历史同一时刻两段的留原价高的一段，每款最后一段标成当前段；评测只装样本里那些游戏在那个截止日抽到的。

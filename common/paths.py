@@ -5,6 +5,9 @@ from pathlib import Path
 # 本文件在 <根目录>/common/ 下，往上两级就是项目根目录
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+ENV_PATH = PROJECT_ROOT / ".env"  # 密钥和数据库账号，不入 git
+SQL_DIR = PROJECT_ROOT / "sql"  # MySQL 的建表、视图文件
+
 DATA_DIR = PROJECT_ROOT / "data"
 SOURCE_DIR = DATA_DIR / "source"  # 外部原件
 LOG_DIR = DATA_DIR / "logs"
