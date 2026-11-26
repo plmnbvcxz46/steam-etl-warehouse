@@ -14,13 +14,11 @@ from datetime import UTC, datetime
 from dotenv import dotenv_values
 
 from common.clock import now_utc_str
-from common.paths import PROJECT_ROOT
+from common.paths import ENV_PATH
 from crawler import crawl_log
 from crawler.http import CrawlError, get_json, post_json
 
 logger = logging.getLogger(__name__)
-
-ENV_PATH = PROJECT_ROOT / ".env"
 
 API_BASE = "https://api.isthereanydeal.com"
 STEAM_SHOP_ID = 61  # ITAD 给每个商店编了号，Steam 是 61
