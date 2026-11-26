@@ -92,7 +92,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 | `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`cutoff_date`、`game_age_years`、`sales`、`sales_source`（真值 / 预测值）、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有真值或预测值的行；同一款游戏只留截止日最新的一行；`sales` 有真值用真值，没有用预测值；按 1 万、5 万、10 万、50 万、100 万切成六档。`sample_id`、`cutoff_date`、`game_age_years` 给下游视图连表和过滤用 |
 | `v_discount` | 市场里打过折的一款付费游戏 | `appid`、`sales`、`game_age_years`、`discounts_per_year`（一年打几次折）、`avg_cut`（打折时平均降价，%）、`freq_tier`、`freq_tier_no`、`cut_tier`、`cut_tier_no` | 从 `fact_price_history` 取截止日前的各段价格：`LAG` 找出从不打折变成打折的段，次数除以有价格记录的年数，最少按半年算；打折段的降价按天数加权平均，跨截止日的段只算到截止日。上架年数从 `v_market` 带过来，连 `fact_price_summary` 只留原价大于 0 的；从没打过折的不进来。次数按 2、4、8 次切四档，降价按 30%、50%、75% 切四档。"上架 2–6 年"在 FineBI 里过滤 |
 | `v_season` | 一年里的一个月 | `yr`、`mon`、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
-| `v_playtime` | 市场里有带时长评测的一款游戏 | `appid`、`sales`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。建模用的是按段加权的中位数，加权要用每段评测总数，没装进数仓，这里算普通中位数；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。"评测至少 20 条"在 FineBI 里过滤 |
+| `v_playtime` | 市场里带时长的评测至少 20 条的一款游戏 | `appid`、`sales`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。建模用的是按段加权的中位数，加权要用每段评测总数，没装进数仓，这里算普通中位数；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。只留评测至少 20 条的：评测太少，时长的中位数靠不住。这条写在视图里，FineBI 组件里过滤不了明细行 |
 | `v_language` | 市场里一款游戏的一种语言的一个标签 | `appid`、`sales`、`lang_name`、`lang_sales`（`sales × share`）、`market_share`（这种语言在全市场的占比）、`tag_name` | `v_market` 用 `sample_id` 连 `fact_language_summary`，再用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5。`market_share` 在连标签之前按语言算好，`SUM(lang_sales) / SUM(sales)`，免得标签多的游戏被多算。FineBI 里偏好倍数 = `SUM(lang_sales) / SUM(sales) / AVG(market_share)`；过滤至少 150 款的标签、去掉两个成人内容标签和"其他"等小语种。不能用这个视图数游戏或加总 `sales` |
 
 **FineBI 自助数据集：** 价格档、标签、上架月份三张图只是连表加分组，FineBI 直接做，都建在 `v_market` 上。
@@ -101,7 +101,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 | --- | --- | --- |
 | `价格` | 图 2 | `v_market` → 其他表添加列 `fact_price_summary` 的 `price_at_cutoff_usd`（按 `sample_id` 对应）→ 新增赋值列 `price_tier`，分成免费、<$5、$5–10、$10–20、$20–40、$40–60、$60+ 七档（免费是价格等于 0，$60+ 的线划在 59，让 59.99 的 3A 落进去）→ 过滤掉没有价格的 |
 | `标签` | 图 3 | `v_market` 左右合并 `dim_game_tag`（按 `appid`）→ 过滤 `tag_rank` ≤ 5 → 新增汇总列：每个 `appid` 的标签数 → 新增列 `sales_share` = `sales` ÷ 标签数。一款游戏的销量平分给它的几个标签，按标签加起来等于整个市场；不能用这个数据集数游戏总数或加总 `sales`，会重复计算 |
-| `上架月份` | 图 5 上半张 | `v_market` → 其他表添加列 `dim_game` 的 `release_date`（按 `appid`）→ 过滤 `release_date` 不为空 → 新增列 `release_month` = `MONTH(release_date)`。"上架 2–6 年"在 FineBI 里过滤 |
+| `上架月份` | 图 5 上半张 | `v_market` → 其他表添加列 `dim_game` 的 `release_date`（按 `appid`）→ 过滤 `release_date` 不为空、`game_age_years` 在 2–6 之间 → 新增列 `release_month` = `MONTH(release_date)` |
 
 ## 5. 装载
 

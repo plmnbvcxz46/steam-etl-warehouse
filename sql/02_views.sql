@@ -119,7 +119,8 @@ SELECT appid, sales, review_n, playtime_hrs,
        ELT(playtime_tier_no, '不到 1 小时', '1–2 小时', '2–5 小时', '5–10 小时',
            '10–20 小时', '20–50 小时', '50 小时以上') AS playtime_tier,
        playtime_tier_no
-FROM tiered;
+FROM tiered
+WHERE review_n >= 20;
 
 CREATE OR REPLACE VIEW v_language AS
 WITH lang AS (
