@@ -1,4 +1,4 @@
--- 给 FineBI 的 8 个视图，每张图配一个。设计和逐个讲解见 docs/PRESENTATION.md 第 3 节，SQL 和那里一致。
+-- 给 FineBI 的 5 个视图，都要窗口函数、中位数或多步 SQL，FineBI 自己做不了。价格档、标签、上架月份只是连表加分组，在 FineBI 自助数据集里做。设计和逐个讲解见 docs/PRESENTATION.md 第 3 节，SQL 和那里一致。
 -- 用 CREATE OR REPLACE：重跑时直接替换。v_market 是其他视图的起点，排在最前。
 
 CREATE OR REPLACE VIEW v_market AS
@@ -26,33 +26,6 @@ SELECT sample_id, appid, cutoff_date, game_age_years, sales,
            '10–50 万', '50–100 万', '100 万以上') AS sales_tier,
        sales_tier_no
 FROM tiered;
-
-CREATE OR REPLACE VIEW v_price AS
-WITH tiered AS (
-    SELECT m.appid, m.sales, p.price_at_cutoff_usd AS price,
-           CASE WHEN p.price_at_cutoff_usd = 0  THEN 1
-                WHEN p.price_at_cutoff_usd < 5  THEN 2
-                WHEN p.price_at_cutoff_usd < 10 THEN 3
-                WHEN p.price_at_cutoff_usd < 20 THEN 4
-                WHEN p.price_at_cutoff_usd < 40 THEN 5
-                WHEN p.price_at_cutoff_usd < 59 THEN 6
-                ELSE 7 END AS price_tier_no
-    FROM v_market m
-    JOIN fact_price_summary p ON p.sample_id = m.sample_id
-    WHERE p.price_at_cutoff_usd IS NOT NULL
-)
-SELECT appid, sales, price,
-       ELT(price_tier_no, '免费', '<$5', '$5–10', '$10–20',
-           '$20–40', '$40–60', '$60+') AS price_tier,
-       price_tier_no
-FROM tiered;
-
-CREATE OR REPLACE VIEW v_tag AS
-SELECT m.appid, m.sales, t.tag_name,
-       m.sales / COUNT(*) OVER (PARTITION BY m.appid) AS sales_share
-FROM v_market m
-JOIN dim_game_tag t ON t.appid = m.appid
-WHERE t.tag_rank <= 5;
 
 CREATE OR REPLACE VIEW v_discount AS
 WITH seg AS (
@@ -97,14 +70,6 @@ SELECT appid, sales, game_age_years, discounts_per_year, avg_cut,
        ELT(cut_tier_no, '30% 以内', '31–50%', '51–75%', '75% 以上') AS cut_tier,
        cut_tier_no
 FROM tiered;
-
-CREATE OR REPLACE VIEW v_release AS
-SELECT m.appid, m.sales,
-       MONTH(g.release_date) AS release_month,
-       m.game_age_years
-FROM v_market m
-JOIN dim_game g ON g.appid = m.appid
-WHERE g.release_date IS NOT NULL;
 
 CREATE OR REPLACE VIEW v_season AS
 WITH monthly AS (

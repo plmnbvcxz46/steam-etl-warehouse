@@ -301,7 +301,7 @@ TABLES = [
 ]
 
 BUSINESS_TABLES = [name for name, _ in TABLES] + ["fact_estimate", "fact_feedback"]
-VIEWS = ["v_market", "v_price", "v_tag", "v_discount", "v_release", "v_season", "v_playtime", "v_language"]
+VIEWS = ["v_market", "v_discount", "v_season", "v_playtime", "v_language"]
 
 
 # ---------------------------------------------------------------- 总流程

@@ -56,7 +56,7 @@ python -m query <appid>                 # 现场采这一款、重跑清洗，�
 装进 MySQL 数仓（要 .env 里的 MYSQL_*，可以随时重跑）：
 
 ```bash
-python -m warehouse                     # 建表、把 steam.db 装进 steam_dw、建 8 个视图，每张表的读写丢行数记进 etl_log
+python -m warehouse                     # 建表、把 steam.db 装进 steam_dw、建 5 个视图，每张表的读写丢行数记进 etl_log
 ```
 
 ## 估算部分的成绩

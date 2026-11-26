@@ -94,17 +94,17 @@ flowchart TB
 
 ## 3. MySQL
 
-讲数仓在 MySQL 里怎么落：建表、装载、给 FineBI 用的视图。建表和装载的规则见 [DEVELOPMENT.md](DEVELOPMENT.md) 第 5 节，`python -m warehouse` 一条命令跑完。
+讲数仓在 MySQL 里怎么落：建表、装载、给 FineBI 用的视图和数据集。建表和装载的规则见 [DEVELOPMENT.md](DEVELOPMENT.md) 第 5 节，`python -m warehouse` 一条命令跑完。
 
-视图现在每张图先配一个，一共 8 个，以后再整合。下面各节和第 4 节的数都是在 MySQL 里跑出来的。
+给 FineBI 的数据分两种：5 个写成 SQL 视图，3 个在 FineBI 里用自助数据集建。价格档、标签、上架月份这三张图只是连一两张表再分组，FineBI 自己就能做；其余五个要用窗口函数、对 170 万行的 `fact_review` 求中位数，或者分好几步算，放在 SQL 里。下面各节和第 4 节的数都是在 MySQL 里跑出来的。
 
-| 视图 | 给哪张图 | 一行是 | 查哪些表 |
+| 视图或数据集 | 给哪张图 | 一行是 | 查哪些表 |
 |---|---|---|---|
 | `v_market` | 图 1，也是其他视图的起点 | 一款游戏 | `fact_sales` |
-| `v_price` | 图 2 | 一款游戏 | `v_market`、`fact_price_summary` |
-| `v_tag` | 图 3 | 一款游戏的一个标签 | `v_market`、`dim_game_tag` |
+| 数据集 `价格` | 图 2 | 一款游戏 | `v_market`、`fact_price_summary` |
+| 数据集 `标签` | 图 3 | 一款游戏的一个标签 | `v_market`、`dim_game_tag` |
 | `v_discount` | 图 4 | 一款打过折的付费游戏 | `v_market`、`fact_price_history`、`fact_price_summary` |
-| `v_release` | 图 5 上半张 | 一款游戏 | `v_market`、`dim_game` |
+| 数据集 `上架月份` | 图 5 上半张 | 一款游戏 | `v_market`、`dim_game` |
 | `v_season` | 图 5 下半张 | 一年里的一个月 | `fact_players_monthly`、`dim_game` |
 | `v_playtime` | 图 6 | 一款游戏 | `v_market`、`fact_review` |
 | `v_language` | 图 7 | 一款游戏的一种语言的一个标签 | `v_market`、`fact_language_summary`、`dim_game_tag` |
@@ -167,65 +167,21 @@ FROM tiered;
 
 现在 11801 行，全是真值：网页还没把预测值写进来。
 
-### 3.2 视图 v_price
+### 3.2 数据集 价格
 
-给图 2 用。在 `v_market` 上连 `fact_price_summary`，取截止日原价，再贴上价格档。
+给图 2 用，在 FineBI 里建，不写 SQL：`v_market` → 其他表添加列，从 `fact_price_summary` 按 `sample_id` 取 `price_at_cutoff_usd`（截止日原价）→ 新增赋值列 `price_tier`，分成免费、<$5、$5–10、$10–20、$20–40、$40–60、$60+ 七档 → 过滤掉没有价格的。
 
-还是一款游戏一行，不在视图里按档算好：中位数、玩家总数、款数都交给 FineBI 分组汇总。MySQL 没有求中位数的函数，在视图里算要绕一大圈；一款一行、留着原价，以后想换档位的分界也方便。
+分档的线：免费是价格等于 0，$60+ 从 59 起，让 59.99 的 3A 落进去。一款游戏一行，中位数、玩家总数、款数都交给 FineBI 分组汇总。现在 11739 行，查不到截止日原价的 62 款不进来。
 
-| 列 | 是什么 |
-|---|---|
-| `appid`、`sales` | 从 `v_market` 带过来 |
-| `price` | 截止日原价，免费为 0 |
-| `price_tier` | 价格档名，如"$10–20" |
-| `price_tier_no` | 价格档序号 1–7，排序用，也用它把免费单独染色 |
 
-```sql
-CREATE VIEW v_price AS
-WITH tiered AS (
-    SELECT m.appid, m.sales, p.price_at_cutoff_usd AS price,
-           CASE WHEN p.price_at_cutoff_usd = 0  THEN 1
-                WHEN p.price_at_cutoff_usd < 5  THEN 2
-                WHEN p.price_at_cutoff_usd < 10 THEN 3
-                WHEN p.price_at_cutoff_usd < 20 THEN 4
-                WHEN p.price_at_cutoff_usd < 40 THEN 5
-                WHEN p.price_at_cutoff_usd < 59 THEN 6
-                ELSE 7 END AS price_tier_no
-    FROM v_market m
-    JOIN fact_price_summary p ON p.sample_id = m.sample_id
-    WHERE p.price_at_cutoff_usd IS NOT NULL
-)
-SELECT appid, sales, price,
-       ELT(price_tier_no, '免费', '<$5', '$5–10', '$10–20',
-           '$20–40', '$40–60', '$60+') AS price_tier,
-       price_tier_no
-FROM tiered;
-```
+### 3.3 数据集 标签
 
-现在 11739 行。查不到截止日原价的 62 款不进来。
+给图 3 用，在 FineBI 里建，不写 SQL：`v_market` 左右合并 `dim_game_tag`（按 `appid`）→ 过滤 `tag_rank` ≤ 5 → 新增汇总列，数每个 `appid` 留下几个标签 → 新增列 `sales_share` = `sales` ÷ 标签数。
 
-### 3.3 视图 v_tag
+一个标签一行。一款游戏会算进好几个标签，矩形树图的格子要拼成整个市场，所以用 `sales_share` 把这款游戏的玩家平分给它的几个标签，大多是 5 个，有 2390 款不到 5 个。按标签把 `sales_share` 加起来，所有标签合计就是整个市场。中位数仍然用完整的 `sales` 算。
 
-给图 3 用。在 `v_market` 上连 `dim_game_tag`，一款游戏取按权重排在前 5 的标签，一个标签一行。
+不能用这个数据集数游戏总数或加总 `sales`，一款游戏出现好几行，会重复计算。现在 54669 行、399 个标签；有 2 款游戏没有标签，不进来。
 
-一款游戏会算进好几个标签。矩形树图的格子要拼成整个市场，所以多一列 `sales_share`：把这款游戏的玩家平分给它的几个标签，大多是 5 个，有 2390 款不到 5 个。按标签把 `sales_share` 加起来，所有标签合计就是整个市场。中位数仍然用完整的 `sales` 算。
-
-| 列 | 是什么 |
-|---|---|
-| `appid`、`sales` | 从 `v_market` 带过来 |
-| `tag_name` | 标签名 |
-| `sales_share` | `sales` ÷ 这款游戏取到的标签数 |
-
-```sql
-CREATE VIEW v_tag AS
-SELECT m.appid, m.sales, t.tag_name,
-       m.sales / COUNT(*) OVER (PARTITION BY m.appid) AS sales_share
-FROM v_market m
-JOIN dim_game_tag t ON t.appid = m.appid
-WHERE t.tag_rank <= 5;
-```
-
-`COUNT(*) OVER` 在 `WHERE` 之后算，数的就是这款游戏留下来的标签数。现在 54669 行、399 个标签；有 2 款游戏没有标签，不进来。
 
 ### 3.4 视图 v_discount
 
@@ -295,27 +251,12 @@ FROM tiered;
 
 `LAG` 的默认值给 0，所以上架第一段就在打折，也就是首发折扣，算一次。现在约 1.07 万行，上架 2–6 年的 4012 款。
 
-### 3.5 视图 v_release
+### 3.5 数据集 上架月份
 
-给图 5 上半张用。在 `v_market` 上连 `dim_game` 取上架日，只留月份；上架年数从 `v_market` 带过来。免费游戏也在里面，"只看上架 2–6 年"放在 FineBI 里过滤。
+给图 5 上半张用，在 FineBI 里建，不写 SQL：`v_market` → 其他表添加列，从 `dim_game` 按 `appid` 取 `release_date` → 过滤掉 `release_date` 为空的 → 新增列 `release_month` = `MONTH(release_date)`。
 
-| 列 | 是什么 |
-|---|---|
-| `appid`、`sales` | 从 `v_market` 带过来 |
-| `release_month` | 上架月份 1–12，本身就是数字，FineBI 直接按它排序 |
-| `game_age_years` | 截止日时上架几年，FineBI 用它过滤 |
+一款游戏一行，免费游戏也在里面；`month` 本身是数字 1–12，FineBI 直接按它排序。"只看上架 2–6 年"用 `v_market` 带来的 `game_age_years` 在 FineBI 里过滤。现在 11801 行，每款游戏都有上架日；上架 2–6 年的 4283 款。
 
-```sql
-CREATE VIEW v_release AS
-SELECT m.appid, m.sales,
-       MONTH(g.release_date) AS release_month,
-       m.game_age_years
-FROM v_market m
-JOIN dim_game g ON g.appid = m.appid
-WHERE g.release_date IS NOT NULL;
-```
-
-现在 11801 行，每款游戏都有上架日；上架 2–6 年的 4283 款。
 
 ### 3.6 视图 v_season
 
@@ -442,11 +383,11 @@ JOIN dim_game_tag t ON t.appid = g.appid
 WHERE t.tag_rank <= 5;
 ```
 
-FineBI 里的偏好倍数是 `SUM(lang_sales) / SUM(sales) / AVG(market_share)`。现在约 76.5 万行：`v_tag` 的 54669 行，每行再乘 14 种语言。
+FineBI 里的偏好倍数是 `SUM(lang_sales) / SUM(sales) / AVG(market_share)`。现在约 76.5 万行：`标签`数据集的 54669 行，每行再乘 14 种语言。
 
 ## 4. FineBI
 
-FineBI 读 MySQL 里的视图，画销量和各个维度的关系、分布。一共 7 张图：4.1 讲市场全貌，其余每张回答开发者要做的一个决定。
+FineBI 读 MySQL 里的视图和 FineBI 自助数据集，画销量和各个维度的关系、分布。一共 7 张图：4.1 讲市场全貌，其余每张回答开发者要做的一个决定。
 
 | 图 | 问的是 | 图形 |
 |---|---|---|
@@ -499,7 +440,7 @@ xychart-beta horizontal
 
 图：FineBI 截图，到时候插入。
 
-气泡图，读视图 `v_price`（3.2）。一个泡是一个价格档：横轴是每款销量的中位数，代表一款游戏的竞争力，用对数刻度；纵轴是这一档所有游戏的玩家加起来，代表市场；泡的大小是游戏数，鼠标移上去显示款数。免费单独用灰色，其余是蓝色。免费和 $20–40 两个泡挨得近，标签一个放上、一个放下。
+气泡图，读数据集 `价格`（3.2）。一个泡是一个价格档：横轴是每款销量的中位数，代表一款游戏的竞争力，用对数刻度；纵轴是这一档所有游戏的玩家加起来，代表市场；泡的大小是游戏数，鼠标移上去显示款数。免费单独用灰色，其余是蓝色。免费和 $20–40 两个泡挨得近，标签一个放上、一个放下。
 
 | 档 | 游戏数 | 每款销量中位数 | 玩家总数 |
 |---|---|---|---|
@@ -528,7 +469,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 图：FineBI 截图，到时候插入。
 
-矩形树图，读视图 `v_tag`（3.3）。一个格子是一个标签，每款游戏取前 5 个标签。格子的面积是玩家数，一款游戏的玩家平分给它的几个标签，所有格子拼起来就是整个市场；颜色是每款销量的中位数，越深单款越能卖；鼠标移上去显示款数。399 个标签全部画出，FineBI 里可以加"前 N 个"过滤只看大标签，但截掉的部分不会并成"其他"，格子就拼不满市场了。
+矩形树图，读数据集 `标签`（3.3）。一个格子是一个标签，每款游戏取前 5 个标签。格子的面积是玩家数，一款游戏的玩家平分给它的几个标签，所有格子拼起来就是整个市场；颜色是每款销量的中位数，越深单款越能卖；鼠标移上去显示款数。399 个标签全部画出，FineBI 里可以加"前 N 个"过滤只看大标签，但截掉的部分不会并成"其他"，格子就拼不满市场了。
 
 玩家最多的 10 个标签，合计占市场的 42%：
 
@@ -588,7 +529,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 上下两张柱状图，共用月份横轴，各用各的纵轴。
 
-- 上面读视图 `v_release`（3.5）：按上架月份分组，柱高是每款销量的中位数。只看上架 2–6 年的游戏，在 FineBI 里过滤；鼠标移上去显示款数和玩家合计。
+- 上面读数据集 `上架月份`（3.5）：按上架月份分组，柱高是每款销量的中位数。只看上架 2–6 年的游戏，在 FineBI 里过滤；鼠标移上去显示款数和玩家合计。
 - 下面读视图 `v_season`（3.6）：每个月在线玩家比当年月平均多还是少，13 年取平均。多的柱子往上长，少的往下长。
 
 | 月 | 这个月上架的游戏 | 每款销量中位数 | 在线玩家比全年平均 |
