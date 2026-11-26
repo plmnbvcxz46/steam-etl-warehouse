@@ -1,7 +1,8 @@
 """样本表的历史价格类特征：截止日原价、平均实付价格、三档折扣时间占比。
 
 数据来自 cleaned_prices 的时间段。清洗表只切段、不做取舍，
-这里做三个取舍：同一时刻两条记录只留一条、只用截止日前的部分、过长的折扣截断。
+这里做四个取舍：同一时刻两条记录只留一条、只用截止日前的部分、过长的折扣截断、
+截止日原价落在 ITAD 记错的一段里时改用前后的原价。
 """
 
 import logging
@@ -16,6 +17,10 @@ MAX_DISCOUNT_DAYS = 30
 
 # 三档折扣：折扣不低于这个百分比的时间占比各算一列
 CUT_LEVELS = [25, 50, 75]
+
+# 原价跳出去又原样跳回来，最长多少天还算 ITAD 记错。2018 年夏天那批都在半年以内；
+# 更长的像开发商真改过价，如 Precipice of Darkness 从 11.99 降到 7.99，五年后才改回
+MAX_SPIKE_DAYS = 180
 
 # 没有价格记录，或第一条记录在截止日之后，五列都给空
 EMPTY_FEATURES = {
@@ -101,6 +106,41 @@ def pick_one_per_time(segments):
     return kept, unmatched
 
 
+def regular_runs(segments):
+    """按原价把段连成几截：相邻、原价相同的段并成一截，中间打折不打断。返回 [(开始, 结束, 原价)]。"""
+    runs = []
+    for started_at, ended_at, regular, price, cut in segments:
+        if runs and runs[-1][2] == regular:
+            runs[-1] = (runs[-1][0], ended_at, regular)
+        else:
+            runs.append((started_at, ended_at, regular))
+    return runs
+
+
+def regular_at_cutoff(segments, cutoff_moment):
+    """截止日原价：截止时刻落在哪一截，取那截的原价；那截是 ITAD 记错的，取前后的原价。
+
+    记错的样子：前后两截原价相同，只有这一截不同，而且不超过 MAX_SPIKE_DAYS 天。
+    例：Team Fortress 2 一直免费，ITAD 却把 2018-05-30 到 11-07 记成付费包的 19.99，
+    盖住了训练集的截止日 2018-07-01。打折记在实付价和折扣里，原价不动；
+    原价跳出去几个月又原样跳回来，是 ITAD 那段时间记成了别的包。
+    真转免费的（CS:GO 收费到 2018 年底，之后一直是 0）前后两截不同，不改。
+
+    返回 (原价, 记错的那一截或 None)。调用前已确认截止时刻在第一段之后。
+    """
+    runs = regular_runs(segments)
+    # 段首尾相接一直到采集时刻，一定找得到
+    i = next(i for i, run in enumerate(runs) if run[0] <= cutoff_moment < run[1])
+    started_at, ended_at, regular = runs[i]
+    if (
+        0 < i < len(runs) - 1
+        and runs[i - 1][2] == runs[i + 1][2]
+        and days_between(started_at, ended_at) <= MAX_SPIKE_DAYS
+    ):
+        return runs[i - 1][2], runs[i]
+    return regular, None
+
+
 def segments_before_cutoff(segments, cutoff_moment):
     """只留截止时刻前的部分，返回 [(regular, price, cut, days), ...]。
 
@@ -116,10 +156,11 @@ def segments_before_cutoff(segments, cutoff_moment):
     return clipped
 
 
-def price_features(segments, cutoff_date):
+def price_features(segments, cutoff_date, appid=None):
     """历史价格这一类特征，返回 5 项的 dict。
 
     segments 是 load_price_segments 给出的一款游戏的段列表（没有记录时给空列表）。
+    appid 只用来写日志。
     """
     # 和评测计数一样，截止日当天不算：截止时刻是截止日的零点（UTC）
     cutoff_moment = cutoff_date + " 00:00:00"
@@ -128,11 +169,12 @@ def price_features(segments, cutoff_date):
     if not segments or segments[0][0] >= cutoff_moment:
         return dict(EMPTY_FEATURES)
 
-    # 截止日原价：截止时刻落在哪一段，取那段的原价。段首尾相接一直到采集时刻，一定找得到
-    for started_at, ended_at, regular, price, cut in segments:
-        if started_at <= cutoff_moment < ended_at:
-            price_at_cutoff = regular
-            break
+    price_at_cutoff, wrong_run = regular_at_cutoff(segments, cutoff_moment)
+    if wrong_run:
+        logger.info(
+            "appid=%s 截止日 %s：原价 %s 落在 ITAD 记错的一段（%s 到 %s），改用前后的原价 %s",
+            appid, cutoff_date, wrong_run[2], wrong_run[0][:10], wrong_run[1][:10], price_at_cutoff,
+        )
 
     total_days = 0
     paid = 0
