@@ -36,18 +36,18 @@ flowchart LR
 
 ## 3. 数仓表
 
-共 11 张，约 370 万行；估算表和反馈表随使用增长。
+共 11 张，约 362 万行；估算表和反馈表随使用增长。
 
 命名：前缀说明表的角色，`fact_` 存数，`dim_` 存描述；后面说明一行是什么。中心表 `fact_sales` 一行是一款游戏在一个截止日的销量；汇总表以 `_summary` 结尾，一行对应中心表的一行，和明细表成对，如 `fact_price_summary` 和 `fact_price_history`。它们用 `sample_id` 连在一起。`sample_id` 沿用宽表 `cleaned_samples` 的主键，是组别、appid、截止日拼成的一列；用它而不用 `(appid, cutoff_date)` 当主键，是为了汇总表只用一列连回中心表。appid 加截止日在各组样本里不重复，中心表上另设唯一约束守住这一点。
 
-**中心和汇总：** 来源 `cleaned_samples`，一个样本一行（`fact_language_summary` 除外）。`train`、`calib` 共 11833 行；此后每预测一款游戏，多一个 `query` 样本（`query:appid:预测当天`）。每个样本在每张汇总表里都有一行，缺数据的列为空。
+**中心和汇总：** 来源 `cleaned_samples`，一个样本一行（`fact_language_summary` 除外）。`train`、`calib` 共 11833 行，另有 2 个之前在命令行查过的 `query` 样本，还没有预测值；此后每预测一款游戏，多一个 `query` 样本（`query:appid:预测当天`）。每个样本在每张汇总表里都有一行，缺数据的列为空。
 
 | 表 | 主键 | 字段 |
 | --- | --- | --- |
 | `fact_sales` | `sample_id`；另设唯一约束 `(appid, cutoff_date)` | `appid`（→ `dim_game`）、`cutoff_date`、`split`（`train` / `calib` / `query`）、`truth_value`（`query` 行先为空，用户给的真值核实采纳后写进来）、`estimate`（预测销量，只有 `query` 行有）、`total_reviews`（截止日前的评测总数）、`game_age_years`（截止日时上架几年；年龄是影响 k 最大的因素，所在模块只算这一列，所以留在中心表） |
 | `fact_review_summary` | `sample_id` | `positive_rate`（好评率）、`steam_purchase_ratio`（Steam 内购买的评测占比） |
 | `fact_language_summary` | `(sample_id, lang_code)` | `lang_name`（中文名，如“简体中文”）、`share`（这种语言的评测占比）。宽表的 14 列 `share_*`（13 种语言加 `other`）转成 14 行，FineBI 才能按语言分组；条数等于 `total_reviews × share`，不另存 |
-| `fact_price_summary` | `sample_id` | `price_at_cutoff_usd`（截止日原价，免费为 0）、`avg_price_usd`（截止日前按天加权的实付价）、`frac_time_cut25`、`frac_time_cut50`、`frac_time_cut75`（截止日前折扣不低于 25%、50%、75% 的时间占比） |
+| `fact_price_summary` | `sample_id` | `price_at_cutoff_usd`（截止日原价，免费为 0。ITAD 偶尔把原价记成别的包：Team Fortress 2 一直免费，2018-05-30 到 11-07 却被记成 19.99，正好盖住训练集的截止日。原价跳出去又原样跳回来、不超过 180 天的一截算记错，清洗建样本表时改用前后的原价，日志里逐个记下；现在改了 82 个训练样本，模型按改过的重训过）、`avg_price_usd`（截止日前按天加权的实付价）、`frac_time_cut25`、`frac_time_cut50`、`frac_time_cut75`（截止日前折扣不低于 25%、50%、75% 的时间占比） |
 
 **维度：**
 
@@ -64,7 +64,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `fact_price_history` | `(appid, started_at)` | 拉链表，一段价格一行：`price`（实付价）、`regular`（原价）、`cut`（折扣百分比）、`started_at`、`ended_at`、`is_current`（是否当前这一段）。ITAD 有 490 处同一时刻记了两段价格（137 款），装载时留原价高的一段，丢掉的记进 `etl_log` | `cleaned_prices`，115 万行 |
 | `fact_players_monthly` | `(appid, month)` | `avg_players`（当月平均同时在线人数）、`days`（当月天数）、`player_hours`（当月玩家小时） | `cleaned_charts_monthly`，43.5 万行 |
-| `fact_review` | `(appid, cutoff_date, review_id)` | 抽到的评测，一条一行：`window`（截止日前五段时间里的第几段）、`created_at`、`playtime_at_review_min`（写评测时已玩分钟数）、`playtime_forever_min`（至今总分钟数）。不存评测正文 | `raw_reviews`，只装上面各组样本的评测，约 173 万行 |
+| `fact_review` | `(appid, cutoff_date, review_id)` | 抽到的评测，一条一行：`window_no`（截止日前五段时间里的第几段；`window` 是 MySQL 的保留字，所以改名）、`created_at`、`playtime_at_review_min`（写评测时已玩分钟数）、`playtime_forever_min`（至今总分钟数）。不存评测正文 | `raw_reviews`，只装上面各组样本的评测，约 173 万行 |
 
 **预测和反馈：** 一款游戏被预测后才有，由 Flask 网站写入。每预测一次就是一个新的 `query` 样本，估计值放在中心表的 `estimate` 列，其余信息放在下面这张表，一个样本一行。
 
@@ -75,7 +75,7 @@ flowchart LR
 
 采纳一条反馈，要同时改这条的 `status` 和 `fact_sales` 里那个样本的 `truth_value`，两处放在一个事务里。
 
-**运维表：** 记录 ETL 每次运行的情况，不算核心业务表。字段等 ETL 设计定了再细化。
+**运维表：** 记录 ETL 每次运行的情况，不算核心业务表。
 
 | 表 | 主键 | 字段 |
 | --- | --- | --- |
@@ -97,3 +97,19 @@ FineBI 读视图，不直接读表。视图现查底下的表，新样本和核�
 | `v_season` | 一年里的一个月 | `yr`、`mon`、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
 | `v_playtime` | 市场里有带时长评测的一款游戏 | `appid`、`sales`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。建模用的是按段加权的中位数，加权要用每段评测总数，没装进数仓，这里算普通中位数；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。"评测至少 20 条"在 FineBI 里过滤 |
 | `v_language` | 市场里一款游戏的一种语言的一个标签 | `appid`、`sales`、`lang_name`、`lang_sales`（`sales × share`）、`market_share`（这种语言在全市场的占比）、`tag_name` | `v_market` 用 `sample_id` 连 `fact_language_summary`，再用 `appid` 连 `dim_game_tag`，只取 `tag_rank` ≤ 5。`market_share` 在连标签之前按语言算好，`SUM(lang_sales) / SUM(sales)`，免得标签多的游戏被多算。FineBI 里偏好倍数 = `SUM(lang_sales) / SUM(sales) / AVG(market_share)`；过滤至少 150 款的标签、去掉两个成人内容标签和"其他"等小语种。不能用这个视图数游戏或加总 `sales` |
+
+## 5. 装载
+
+`python -m warehouse` 依次：建表（`sql/01_tables.sql`，已有的表不动）、逐张装载（`warehouse/load.py`）、建视图（`sql/02_views.sql`），最后打印各表行数。可以随时重跑。
+
+```mermaid
+flowchart LR
+    S[(SQLite)] --> D["维度<br/>dim_game、dim_game_tag"] --> C["中心和汇总<br/>fact_sales 和 3 张 _summary"] --> X["明细<br/>价格、在线、评测"] --> V["建视图"]
+```
+
+先装维度，再装中心表，最后装挂在它们下面的表，外键才对得上。
+
+- **一张表一个事务**：写完才提交，出错就回滚，这张表保持上一次的样子。每张表在 `etl_log` 记一行：读了多少、写了多少、丢了多少、为什么丢。
+- **重跑不冲掉网页写的数据**：`dim_game`、`fact_sales` 和 3 张汇总表有就更新、没有就插入，不删行；`fact_sales` 的 `estimate` 不动，SQLite 里真值为空时也不覆盖 MySQL 里已有的真值。`dim_game_tag` 和 3 张明细表没有别的表指向它们，每次在一个事务里整张删掉重装。
+- **对不上外键的行不装**：价格历史、月度在线里有些游戏不在 `dim_game`（清洗时筛掉的），装载时丢掉，记进 `etl_log`，现在分别约 3.7 万行、7530 行。
+- **其他转换**：标签按 `|` 拆开、去掉首尾空格；语言占比的 14 列转成 14 行；价格历史同一时刻两段的留原价高的一段，每款最后一段标成当前段；评测只装样本里那些游戏在那个截止日抽到的。
