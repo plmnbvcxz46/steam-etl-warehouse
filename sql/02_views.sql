@@ -1,4 +1,4 @@
--- 给 FineBI 的 5 个视图，都要窗口函数、中位数或多步 SQL，FineBI 自己做不了。价格档、标签、上架月份只是连表加分组，在 FineBI 自助数据集里做。设计和逐个讲解见 docs/PRESENTATION.md 第 3 节，SQL 和那里一致。
+-- 给 FineBI 的 5 个视图，都要窗口函数、中位数或多步 SQL，FineBI 自己做不了。价格档、标签、上架月份只是连表加分组，在 FineBI 自助数据集里做。设计和逐个讲解见 docs/PRESENTATION.md 第 17 节，SQL 和那里一致。
 -- 用 CREATE OR REPLACE：重跑时直接替换。v_market 是其他视图的起点，排在最前。
 
 CREATE OR REPLACE VIEW v_market AS

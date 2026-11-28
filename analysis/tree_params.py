@@ -1,6 +1,6 @@
 """树模型的参数比较：叶子数、棵数、每片叶子至少多少款，另加学习率对照和分折方式检验。
 
-比法和选择规则见 DEVELOPMENT 4.1 节。只写成绩表（result_cv_scores），不存每款预测，
+比法和选择规则见 DEVELOPMENT 5.1 节。只写成绩表（result_cv_scores），不存每款预测，
 viz.tree_params 读表画“棵数 → 误差”曲线。
 
 入口：python -m analysis.tree_params
@@ -37,7 +37,7 @@ SLOW_CHECKPOINTS = [100, 200, 400, 600, 1000, 1400, 2000]
 FOLD_SEEDS = [0, 1, 2, 3, 4]
 
 # 参加检验的三组参数：默认值、两条曲线里最低点比默认低的两组（各取它的最低点棵数）。
-# 是按修正 SpeedRunners 上架日之前的曲线挑的，重跑后最低点有移动，没有换（见 DEVELOPMENT 4.1 节）
+# 是按修正 SpeedRunners 上架日之前的曲线挑的，重跑后最低点有移动，没有换（见 DEVELOPMENT 5.1 节）
 SEED_CHECK_PARAMS = {
     "default": {"max_iter": 100, "early_stopping": False},
     "lr_0.05": TREE_PARAMS,

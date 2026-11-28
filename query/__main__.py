@@ -41,7 +41,7 @@ from pipeline.samples.build import SPLIT_QUERY, make_sample_id
 
 logger = logging.getLogger(__name__)
 
-# 置信标签的两个阈值（DEVELOPMENT 4.4）：两路分歧 D 的上限（e^0.5 ≈ 1.65 倍）、评测数
+# 置信标签的两个阈值（DEVELOPMENT 5.4）：两路分歧 D 的上限（e^0.5 ≈ 1.65 倍）、评测数
 DIVERGENCE_LIMIT = 0.5
 LABEL_MIN_REVIEWS = 500
 
@@ -107,7 +107,7 @@ def estimate_parts(sample, frozen):
 
 
 def confidence_label(reviews, divergence):
-    """置信标签，规则见 DEVELOPMENT 4.4，在看到留一法结果之前定的，之后没调：
+    """置信标签，规则见 DEVELOPMENT 5.4，在看到留一法结果之前定的，之后没调：
 
     有 B：两路相差超过约 1.65 倍（D > 0.5）为“低”；否则评测至少 500 条为“高”，不到为“中”。
     没有 B：评测至少 500 条为“中”，不到为“低（外推）”。

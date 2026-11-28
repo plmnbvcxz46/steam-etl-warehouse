@@ -4,7 +4,7 @@
 比出来的差别才只来自方法本身。
 
 成绩存进 result_cv_scores、result_cv_predictions 两张表，viz 只读它们画图；
-字段和取值的约定见 DEVELOPMENT 2.2 节。
+字段和取值的约定见 DEVELOPMENT 3.2 节。
 
 目标是 ln k = ln(玩家数 ÷ 评测数)，不是玩家数本身，理由见 DEVELOPMENT.md 信号 A 一节。
 """

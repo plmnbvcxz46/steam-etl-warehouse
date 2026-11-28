@@ -1,4 +1,4 @@
-"""数仓装载：SQLite（data/steam.db）-> MySQL（steam_dw）。设计见 docs/DEVELOPMENT.md 第 5 节。
+"""数仓装载：SQLite（data/steam.db）-> MySQL（steam_dw）。设计见 docs/DEVELOPMENT.md 第 12 节。
 
 先建表（sql/01_tables.sql），再按外键顺序逐张装载，最后建视图（sql/02_views.sql）。
 --appid 只装一款（网页现场查询用）：各表只读、只删、只写这一款的行，不建视图、不统计行数。

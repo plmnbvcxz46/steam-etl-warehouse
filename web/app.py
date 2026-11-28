@@ -1,6 +1,6 @@
 """网页：python -m web，浏览器打开 http://127.0.0.1:5000
 
-一个页面（templates/index.html）加几个接口，数据都从 MySQL 数仓读，设计见 docs/DEVELOPMENT.md 第 2 节的数据流 ③ ④：
+一个页面（templates/index.html）加几个接口，数据都从 MySQL 数仓读，设计见 docs/DEVELOPMENT.md 第 9 节的数据流 ③ ④：
 - GET  /api/market          全市场销量分布（v_market），首页和市场页用
 - GET  /api/search?q=       按名字或 appid 找游戏：先找数仓（dim_game），再补 Steam 商店搜索的结果（中英文名都行）
 - GET  /api/game/<appid>    一款游戏最新的 query 样本：数仓里的商店、价格、在线、评测数据，加冻结模型的估算

@@ -3,7 +3,7 @@
 和两个对照（analysis.baselines）用同一批训练样本、同一套五折、同一种打分，
 成绩才能直接比。树模型要明显好过线性回归，才说明从特征里学到了线性回归学不到的东西。
 
-参数由 analysis.tree_params 比较后选定（见 DEVELOPMENT 4.1 节）；全量拟合和保存模型在后面加。
+参数由 analysis.tree_params 比较后选定（见 DEVELOPMENT 5.1 节）；全量拟合和保存模型在后面加。
 
 入口：python -m analysis.signal_a
 """

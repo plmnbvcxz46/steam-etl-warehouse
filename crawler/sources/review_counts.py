@@ -26,7 +26,7 @@ SOURCE = "review_counts"  # 写进 raw_crawl_log 的数据源名
 URL = "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/"
 # 相邻两次请求的发出时刻至少隔几秒，所有线程合在一起算：0.05 就是每秒最多 20 次。
 # 实际速度还取决于路数和单次请求的耗时：本机一次约 0.8 秒，要 20 路以上才到得了上限；
-# 阿里云一次约 0.2 秒，16 路就够。实测记录见 docs/archive/devlog.md
+# 阿里云一次约 0.2 秒，16 路就够。实测记录见 docs/devlog.md
 MIN_INTERVAL = 0.05
 PROGRESS_EVERY = 300  # 每完成多少次请求打一行进度
 

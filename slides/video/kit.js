@@ -2,8 +2,8 @@
 // 风格和原片一致：米白纸面，近黑线条，朱红只给当前这一步；直角，不用圆角和阴影。
 
 // 本片要用的数，都是查实过的：
-//   来源款数见 docs/archive/PRESENTATION.md 6.7 节；采集日志、在线人数、样本表的行数直接数 steam.db；
-//   数仓表的行数见 docs/DEVELOPMENT.md 第 3 节；市场分档见 docs/PRESENTATION.md 4.1 节
+//   来源款数见 docs/PRESENTATION.md 7.7 节；采集日志、在线人数、样本表的行数直接数 steam.db；
+//   数仓表的行数见 docs/DEVELOPMENT.md 第 10 节；市场分档见 docs/PRESENTATION.md 18.1 节
 const FACTS = {
   games: 12407,              // dim_game
   ars: 13275, store: 12319, counts: 11768, windows: 12446, itad: 13131, charts: 4589,

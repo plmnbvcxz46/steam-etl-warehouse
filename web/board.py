@@ -1,6 +1,6 @@
 """市场看板 7 张图的数据：从 MySQL 的视图现算，网页用 ECharts 画。
 
-口径和 FineBI 看板一致（讲稿第 4 节、DEVELOPMENT 第 4 节）。算一趟约 1 分钟（主要是 v_playtime 要扫
+口径和 FineBI 看板一致（讲稿第 18 节、DEVELOPMENT 第 11 节）。算一趟约 1 分钟（主要是 v_playtime 要扫
 170 万条评测），所以不在每次打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，
 接口只返回最近一次的结果。
 """
@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 PRICE_TIERS = ["免费", "<$5", "$5–10", "$10–20", "$20–40", "$40–60", "$60+"]
 LANGS = ["英语", "俄语", "简体中文", "繁体中文", "西班牙语", "巴西葡萄牙语", "德语", "法语", "波兰语", "土耳其语", "韩语", "日语"]
-# 讲稿 4.7：至少 150 款的标签里，语言之间差别最明显的 18 个
+# 讲稿 18.7：至少 150 款的标签里，语言之间差别最明显的 18 个
 LANG_TAGS = ["Anime", "FPS", "Horror", "Management", "Massively Multiplayer", "Platformer", "Puzzle", "RTS",
              "Racing", "Relaxing", "Roguelike", "Simulation", "Sports", "Strategy", "Survival", "Violent",
              "Visual Novel", "Zombies"]

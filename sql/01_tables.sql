@@ -1,4 +1,4 @@
--- 建表：11 张业务表和 etl_log。设计见 docs/DEVELOPMENT.md 第 3 节。
+-- 建表：11 张业务表和 etl_log。设计见 docs/DEVELOPMENT.md 第 10 节。
 -- 用 IF NOT EXISTS：重跑时已有的表不动，网页写进来的预测和反馈不会丢。
 -- 顺序按外键：先维度，再中心表，最后挂在它们下面的表。
 
