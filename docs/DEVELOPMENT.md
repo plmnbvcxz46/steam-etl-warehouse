@@ -130,7 +130,7 @@ flowchart LR
 
 `python -m web` 启动，浏览器打开 `http://127.0.0.1:5000`。Flask 一个文件（`web/app.py`），页面分三个文件：`web/templates/index.html`、`web/static/style.css`、`web/static/app.js`。页面设计见 `web/DESIGN.md`。
 
-首页往下拉是市场看板：水位降到底部，水上露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 4 节）。数据由 `web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`web/static/board.js`），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
+首页往下拉是市场看板：水位降到底部，水上露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 4 节）。数据由 `web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`web/static/board.js`；ECharts 5.5.1 下载在 `web/static/vendor/`，没网也能画），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
 
 | 接口 | 做什么 | 读写 |
 | --- | --- | --- |

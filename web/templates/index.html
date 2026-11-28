@@ -84,7 +84,7 @@
     <div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="反馈与估算对比"></svg></div></div>
   </section>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>  <!-- ECharts 5.5.1，下载到本地，答辩没网也能画 -->
 <script src="{{ url_for('static', filename='board.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
