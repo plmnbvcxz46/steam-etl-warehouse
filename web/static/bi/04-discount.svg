@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="403.2pt" height="259.2pt" viewBox="0 0 403.2 259.2" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-11-28T11:01:56.006608</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 259.2 
+L 403.2 259.2 
+L 403.2 0 
+L 0 0 
+L 0 259.2 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 66.53149 220.49928 
+L 400.19976 220.49928 
+L 400.19976 29.30024 
+L 66.53149 29.30024 
+L 66.53149 220.49928 
+z
+" style="fill: none"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 66.53149 29.30024 
+L 149.948557 29.30024 
+L 149.948557 77.1 
+L 66.53149 77.1 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #b5d4f4; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 149.948557 29.30024 
+L 233.365625 29.30024 
+L 233.365625 77.1 
+L 149.948557 77.1 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #85b7eb; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 233.365625 29.30024 
+L 316.782692 29.30024 
+L 316.782692 77.1 
+L 233.365625 77.1 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #85b7eb; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 316.782692 29.30024 
+L 400.19976 29.30024 
+L 400.19976 77.1 
+L 316.782692 77.1 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #e6e9ec; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 66.53149 77.1 
+L 149.948557 77.1 
+L 149.948557 124.89976 
+L 66.53149 124.89976 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #85b7eb; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 149.948557 77.1 
+L 233.365625 77.1 
+L 233.365625 124.89976 
+L 149.948557 124.89976 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #378add; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 233.365625 77.1 
+L 316.782692 77.1 
+L 316.782692 124.89976 
+L 233.365625 124.89976 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #185fa5; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 316.782692 77.1 
+L 400.19976 77.1 
+L 400.19976 124.89976 
+L 316.782692 124.89976 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #e6e9ec; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 66.53149 124.89976 
+L 149.948557 124.89976 
+L 149.948557 172.69952 
+L 66.53149 172.69952 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #378add; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 149.948557 124.89976 
+L 233.365625 124.89976 
+L 233.365625 172.69952 
+L 149.948557 172.69952 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #185fa5; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 233.365625 124.89976 
+L 316.782692 124.89976 
+L 316.782692 172.69952 
+L 233.365625 172.69952 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #0c447c; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 316.782692 124.89976 
+L 400.19976 124.89976 
+L 400.19976 172.69952 
+L 316.782692 172.69952 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #185fa5; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 66.53149 172.69952 
+L 149.948557 172.69952 
+L 149.948557 220.49928 
+L 66.53149 220.49928 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #e6e9ec; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_16">
+    <path d="M 149.948557 172.69952 
+L 233.365625 172.69952 
+L 233.365625 220.49928 
+L 149.948557 220.49928 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #185fa5; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 233.365625 172.69952 
+L 316.782692 172.69952 
+L 316.782692 220.49928 
+L 233.365625 220.49928 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #0c447c; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 316.782692 172.69952 
+L 400.19976 172.69952 
+L 400.19976 220.49928 
+L 316.782692 220.49928 
+z
+" clip-path="url(#p6048e692c0)" style="fill: #0c447c; stroke: #f5f7f9; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1"/>
+     <g id="text_1">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #4e6072" x="108.240024" y="24.60024" transform="rotate(-0 108.240024 24.60024)">30% 以内</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2"/>
+     <g id="text_2">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #4e6072" x="191.657091" y="24.60024" transform="rotate(-0 191.657091 24.60024)">31–50%</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3"/>
+     <g id="text_3">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #4e6072" x="275.074159" y="24.60024" transform="rotate(-0 275.074159 24.60024)">51–75%</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4"/>
+     <g id="text_4">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #4e6072" x="358.491226" y="24.60024" transform="rotate(-0 358.491226 24.60024)">75% 以上</text>
+     </g>
+    </g>
+    <g id="text_5">
+     <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #4e6072" x="233.365625" y="11.80024" transform="rotate(-0 233.365625 11.80024)">平均降价</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_5"/>
+     <g id="text_6">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end; fill: #4e6072" x="63.03149" y="57.60012" transform="rotate(-0 63.03149 57.60012)">一年不到 2 次</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_6"/>
+     <g id="text_7">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end; fill: #4e6072" x="63.03149" y="105.39988" transform="rotate(-0 63.03149 105.39988)">2–4 次</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_7"/>
+     <g id="text_8">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end; fill: #4e6072" x="63.03149" y="153.19964" transform="rotate(-0 63.03149 153.19964)">4–8 次</text>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_8"/>
+     <g id="text_9">
+      <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end; fill: #4e6072" x="63.03149" y="200.9994" transform="rotate(-0 63.03149 200.9994)">8 次以上</text>
+     </g>
+    </g>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #10202e" x="108.240024" y="56.65012" transform="rotate(-0 108.240024 56.65012)">1,620</text>
+   </g>
+   <g id="text_11">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #10202e" x="191.657091" y="56.65012" transform="rotate(-0 191.657091 56.65012)">3,273</text>
+   </g>
+   <g id="text_12">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #10202e" x="275.074159" y="56.65012" transform="rotate(-0 275.074159 56.65012)">3,531</text>
+   </g>
+   <g id="text_13">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #98a8b8" x="358.491226" y="57.00012" transform="rotate(-0 358.491226 57.00012)">3.1 万</text>
+   </g>
+   <g id="text_14">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #10202e" x="108.240024" y="104.44988" transform="rotate(-0 108.240024 104.44988)">5,090</text>
+   </g>
+   <g id="text_15">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="191.657091" y="104.44988" transform="rotate(-0 191.657091 104.44988)">9,048</text>
+   </g>
+   <g id="text_16">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="275.074159" y="104.79988" transform="rotate(-0 275.074159 104.79988)">1.3 万</text>
+   </g>
+   <g id="text_17">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #98a8b8" x="358.491226" y="104.79988" transform="rotate(-0 358.491226 104.79988)">1.2 万</text>
+   </g>
+   <g id="text_18">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="108.240024" y="152.24964" transform="rotate(-0 108.240024 152.24964)">9,021</text>
+   </g>
+   <g id="text_19">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="191.657091" y="152.59964" transform="rotate(-0 191.657091 152.59964)">1.7 万</text>
+   </g>
+   <g id="text_20">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="275.074159" y="152.59964" transform="rotate(-0 275.074159 152.59964)">3.2 万</text>
+   </g>
+   <g id="text_21">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="358.491226" y="152.59964" transform="rotate(-0 358.491226 152.59964)">2.6 万</text>
+   </g>
+   <g id="text_22">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #98a8b8" x="108.240024" y="200.3994" transform="rotate(-0 108.240024 200.3994)">4 万</text>
+   </g>
+   <g id="text_23">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="191.657091" y="200.3994" transform="rotate(-0 191.657091 200.3994)">2.5 万</text>
+   </g>
+   <g id="text_24">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="275.074159" y="200.3994" transform="rotate(-0 275.074159 200.3994)">3.7 万</text>
+   </g>
+   <g id="text_25">
+    <text style="font-size: 10px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #ffffff" x="358.491226" y="200.3994" transform="rotate(-0 358.491226 200.3994)">8.6 万</text>
+   </g>
+  </g>
+  <g id="legend_1">
+   <g id="text_26">
+    <text style="font-size: 9px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #4e6072" x="170.1" y="236.52" transform="rotate(-0 170.1 236.52)">每款销量中位数</text>
+   </g>
+   <g id="patch_19">
+    <path d="M 47.385 250.65 
+L 55.485 250.65 
+L 55.485 243.18 
+L 47.385 243.18 
+z
+" style="fill: #b5d4f4; stroke: #b5d4f4; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_27">
+    <text style="font-size: 9px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #4e6072" x="59.085" y="250.02" transform="rotate(-0 59.085 250.02)">&lt;3000</text>
+   </g>
+   <g id="patch_20">
+    <path d="M 93.06 250.65 
+L 101.16 250.65 
+L 101.16 243.18 
+L 93.06 243.18 
+z
+" style="fill: #85b7eb; stroke: #85b7eb; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_28">
+    <text style="font-size: 9px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #4e6072" x="104.76" y="250.02" transform="rotate(-0 104.76 250.02)">3000–5500</text>
+   </g>
+   <g id="patch_21">
+    <path d="M 158.543437 250.65 
+L 166.643437 250.65 
+L 166.643437 243.18 
+L 158.543437 243.18 
+z
+" style="fill: #378add; stroke: #378add; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_29">
+    <text style="font-size: 9px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #4e6072" x="170.243437" y="250.02" transform="rotate(-0 170.243437 250.02)">5500–1 万</text>
+   </g>
+   <g id="patch_22">
+    <path d="M 220.058437 250.65 
+L 228.158437 250.65 
+L 228.158437 243.18 
+L 220.058437 243.18 
+z
+" style="fill: #185fa5; stroke: #185fa5; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_30">
+    <text style="font-size: 9px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #4e6072" x="231.758437" y="250.02" transform="rotate(-0 231.758437 250.02)">1–3 万</text>
+   </g>
+   <g id="patch_23">
+    <path d="M 266.588437 250.65 
+L 274.688438 250.65 
+L 274.688438 243.18 
+L 266.588437 243.18 
+z
+" style="fill: #0c447c; stroke: #0c447c; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_31">
+    <text style="font-size: 9px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #4e6072" x="278.288437" y="250.02" transform="rotate(-0 278.288437 250.02)">3–10 万</text>
+   </g>
+   <g id="patch_24">
+    <path d="M 318.113437 250.65 
+L 326.213437 250.65 
+L 326.213437 243.18 
+L 318.113437 243.18 
+z
+" style="fill: #042c53; stroke: #042c53; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_32">
+    <text style="font-size: 9px; font-family: 'Noto Sans SC', 'Microsoft YaHei', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #4e6072" x="329.813437" y="250.02" transform="rotate(-0 329.813437 250.02)">10 万+</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p6048e692c0">
+   <rect x="66.53149" y="29.30024" width="333.66827" height="191.19904"/>
+  </clipPath>
+ </defs>
+</svg>
