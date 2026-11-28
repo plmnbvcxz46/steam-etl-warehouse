@@ -2,7 +2,7 @@
 
 一个页面（templates/index.html）加几个接口，数据都从 MySQL 数仓读，设计见 docs/DEVELOPMENT.md 第 2 节的数据流 ③ ④：
 - GET  /api/market          全市场销量分布（v_market），首页和市场页用
-- GET  /api/search?q=       按名字或 appid 找游戏（dim_game）
+- GET  /api/search?q=       按名字或 appid 找游戏：先找数仓（dim_game），再补 Steam 商店搜索的结果（中英文名都行）
 - GET  /api/game/<appid>    一款游戏最新的 query 样本：数仓里的商店、价格、在线、评测数据，加冻结模型的估算
 - POST /api/query/<appid>   没有 query 样本的游戏：后台跑单款查询（采集、清洗）再重新装载数仓
 - GET  /api/query/<appid>   上面那个任务走到哪一步
@@ -24,6 +24,7 @@ from datetime import UTC, date, datetime
 import joblib
 import numpy as np
 import pandas as pd
+import requests
 from flask import Flask, jsonify, render_template, request
 
 from common.clock import now_utc_str
@@ -86,8 +87,40 @@ def market_board():
 # ---------------------------------------------------------------- 搜索
 
 
+STEAM_SEARCH = "https://store.steampowered.com/api/storesearch/"
+SEARCH_LIMIT = 10
+_steam_hits = {}  # 搜索词 -> Steam 的结果；同一个词边打边搜会重复问，记下来
+
+
+def steam_search(q):
+    """Steam 商店的搜索接口，中文名、英文名都能搜（中文名要 Steam 上有官方中文名）。
+
+    边打字边搜，等不起重试：超时 4 秒、不重试，失败只记日志，返回空表，候选里只剩数仓里的。
+    """
+    if q in _steam_hits:
+        return _steam_hits[q]
+    try:
+        resp = requests.get(STEAM_SEARCH, params={"term": q, "l": "schinese", "cc": "CN"}, timeout=4)
+        resp.raise_for_status()
+        items = resp.json().get("items", [])
+    except (requests.RequestException, ValueError) as e:
+        logger.warning("Steam 搜索失败（%s）：%s", q, e)
+        return []
+    hits = [(int(i["id"]), i["name"]) for i in items if i.get("type") == "app" and i.get("id") and i.get("name")]
+    if len(hits) < len(items):
+        logger.info("Steam 搜索 %s：%d 条不是游戏或缺字段，跳过", q, len(items) - len(hits))
+    if len(_steam_hits) > 500:
+        _steam_hits.clear()
+    _steam_hits[q] = hits
+    return hits
+
+
 @app.get("/api/search")
 def search():
+    """先列数仓里有的（点开不用现场采集），带 steam=1 时再补 Steam 搜到、数仓里还没有的。
+
+    问 Steam 要 1~3 秒，所以网页先不带 steam 搜一次、马上出候选，再带上 steam=1 补全。
+    """
     q = request.args.get("q", "").strip()
     if not q:
         return jsonify([])
@@ -96,10 +129,15 @@ def search():
         "SELECT g.appid, g.name FROM dim_game g"
         " LEFT JOIN (SELECT appid, MAX(total_reviews) AS r FROM fact_sales GROUP BY appid) s ON s.appid = g.appid"
         " WHERE g.appid = %s OR g.name LIKE %s"
-        " ORDER BY g.appid = %s DESC, g.name = %s DESC, s.r IS NULL, s.r DESC LIMIT 10",
-        (appid, f"%{q}%", appid, q),
+        " ORDER BY g.appid = %s DESC, g.name = %s DESC, s.r IS NULL, s.r DESC LIMIT %s",
+        (appid, f"%{q}%", appid, q, SEARCH_LIMIT),
     )
-    return jsonify([{"id": a, "n": n} for a, n in rows])
+    seen = {a for a, _ in rows}
+    hits = list(rows)
+    # 输的是 appid 就不用问 Steam，回车直接按 appid 查；数仓已经凑满也不用问
+    if request.args.get("steam") and appid < 0 and len(hits) < SEARCH_LIMIT:
+        hits += [(a, n) for a, n in steam_search(q) if a not in seen]
+    return jsonify([{"id": a, "n": n} for a, n in hits[:SEARCH_LIMIT]])
 
 
 # ---------------------------------------------------------------- 单款游戏

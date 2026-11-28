@@ -136,7 +136,7 @@ flowchart LR
 | --- | --- | --- |
 | `GET /api/market` | 全市场销量分布：log10(销量) 从 1 到 8 每 0.025 一格的款数、中位数、款数 | 读 `v_market` |
 | `GET /api/board` | 市场看板 7 张图的数据，最近一次算好的结果 | 读 5 个视图和 `dim_game_tag`、`dim_game`、`fact_price_summary` |
-| `GET /api/search?q=` | 按名字或 appid 找游戏，评测多的排前面，最多 10 个 | 读 `dim_game`、`fact_sales` |
+| `GET /api/search?q=` | 按名字或 appid 找游戏，最多 10 个：先列数仓里有的（评测多的排前），带 `steam=1` 时再补 Steam 商店搜索（`/api/storesearch`，中英文名都行）搜到、数仓里没有的。问 Steam 要 1~3 秒，网页先不带它出候选，再带上补全 | 读 `dim_game`、`fact_sales`；问 Steam |
 | `GET /api/game/<appid>` | 这款游戏今天的 `query` 样本（不是今天的返回 404，前端转去现场查询）：商店、价格、在线、评测数据和估算。价格和在线只取到截止日 | 读维度、中心、汇总和明细表；模型输入从 SQLite 的 `cleaned_samples` 读 |
 | `POST /api/query/<appid>` | 没有今天的 `query` 样本的游戏：后台依次跑 `python -m query`（清掉这款旧的 `query` 数据、并行采集、只清洗这一款）和 `python -m warehouse --appid`（只装这一款） | 写 SQLite、MySQL |
 | `GET /api/query/<appid>` | 上面那个任务走到第几步、成功还是失败 | — |
