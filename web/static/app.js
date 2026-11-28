@@ -177,6 +177,7 @@ function buildGame(raw) {
 const N = 5;
 const NAMES = ['估算', '历史', '模型', '销量', '反馈'];
 let W = 0, H = 0, WL = 0, WLH = 0, WLM = 0, M = 16, mode = 'home';
+const WLA = 48;  // 审核：水位升到顶，只留 48px 天
 let pos = 0, vel = 0, target = 0, posD = 0, velD = 0, cur = 0, held = false;
 const C = i => M + i * (W - 2 * M) / 12;
 
@@ -208,7 +209,7 @@ function measure() {
   R.style.setProperty('--wlh', WLH + 'px');
   R.style.setProperty('--wlr', WL + 'px');
   R.style.setProperty('--wlm', WLM + 'px');
-  R.style.setProperty('--wl', (mode === 'home' ? WLH : mode === 'mkt' ? WLM : WL) + 'px');
+  R.style.setProperty('--wl', (mode === 'home' ? WLH : mode === 'mkt' ? WLM : mode === 'adm' ? WLA : WL) + 'px');
 }
 function size(svg, w, h) { svg.setAttribute('width', w); svg.setAttribute('height', h); svg.setAttribute('viewBox', `0 0 ${w} ${h}`); }
 
@@ -764,10 +765,10 @@ function enter() {
 function goHome() {
   stopHomeStat();
   if (mode === 'home') return;
-  mode = 'home'; B.classList.remove('res', 'mkt');
+  mode = 'home'; B.classList.remove('res', 'mkt', 'adm');
   R.style.setProperty('--wl', WLH + 'px');
-  home.inert = false; stage.inert = true; bar.inert = true; mkt.inert = true;
-  bump(W * .5, 3);
+  home.inert = false; stage.inert = true; bar.inert = true; mkt.inert = true; adm.inert = true;
+  bump(W * .5, 3); loadRecent();
   setTimeout(() => { if (mode === 'home') { q.focus({ preventScroll: true }); q.select(); } }, reduce.matches ? 0 : 800);
 }
 $('#homeBtn').addEventListener('click', goHome);
@@ -793,9 +794,15 @@ addEventListener('wheel', e => {
   mkT = e.timeStamp;
   const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
   if (mode === 'home') {
-    // 触控板往下滑 / 滚轮往上
-    mkWheel = dy < 0 ? mkWheel + dy : 0;
+    // 触控板往下滑 / 滚轮往上：进看板；登录后反过来往上推：进审核。换方向就重新累计
+    if (dy > 0 && !ADMIN) mkWheel = 0;
+    else mkWheel = Math.sign(dy) === Math.sign(mkWheel) ? mkWheel + dy : dy;
     if (mkWheel < -160) { mkWheel = 0; enterMkt(); }
+    else if (mkWheel > 160) { mkWheel = 0; enterAdm(); }
+  } else if (mode === 'adm') {
+    // 审核表滚到顶以后继续往下拉
+    mkWheel = dy < 0 && adm.scrollTop <= 0 ? mkWheel + dy : 0;
+    if (mkWheel < -160) { mkWheel = 0; goHome(); }
   } else if (mode === 'mkt') {
     // 看板滚到底以后继续往上推
     const atEnd = mkt.scrollTop + mkt.clientHeight >= mkt.scrollHeight - 2;
@@ -804,36 +811,143 @@ addEventListener('wheel', e => {
   }
 }, { passive: true });
 
-/* 鼠标 / 手指拖：首页往下拖进看板，看板里往上拖回首页；水跟着手走 */
+/* 鼠标 / 手指拖：首页往下拖进看板、登录后往上推进审核；看板里往上、审核里往下拖回首页；水跟着手走 */
 let hp = null;
+const pullDirs = () => mode === 'home' ? (ADMIN ? [1, -1] : [1]) : mode === 'mkt' ? [-1] : [1];
 addEventListener('pointerdown', e => {
-  if ((mode !== 'home' && mode !== 'mkt') || e.button > 0) return;
-  if (e.target.closest('input,button,a,label,textarea,select,form')) return;
-  hp = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+  if ((mode !== 'home' && mode !== 'mkt' && mode !== 'adm') || e.button > 0) return;
+  if (e.target.closest('input,button,a,label,textarea,select,form,#recent,#adTbl')) return;
+  hp = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, dir: 0 };
 });
 addEventListener('pointermove', e => {
   if (!hp || e.pointerId !== hp.id) return;
-  const dx = e.clientX - hp.x, dy = e.clientY - hp.y, want = mode === 'home' ? dy : -dy;
+  const dx = e.clientX - hp.x, dy = e.clientY - hp.y;
   if (!hp.on) {
-    if (want > 12 && Math.abs(dy) > Math.abs(dx)) { hp.on = true; B.classList.add('pull'); }
-    else if (Math.abs(dx) > 12 || -want > 12) { hp = null; return; } else return;
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) && pullDirs().includes(Math.sign(dy))) {
+      hp.on = true; hp.dir = Math.sign(dy); B.classList.add('pull');
+    } else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) { hp = null; return; } else return;
   }
-  R.style.setProperty('--pull', (Math.sign(dy) * Math.max(0, want) * .35).toFixed(1) + 'px');
+  R.style.setProperty('--pull', (hp.dir * Math.max(0, hp.dir * dy) * .35).toFixed(1) + 'px');
 });
 function endHp(e) {
   if (!hp || e.pointerId !== hp.id) return;
-  const on = hp.on, far = (mode === 'home' ? e.clientY - hp.y : hp.y - e.clientY) > 110;
+  const on = hp.on, dir = hp.dir, far = dir * (e.clientY - hp.y) > 110;
   hp = null;
   if (!on) return;
   B.classList.remove('pull'); R.style.setProperty('--pull', '0px');
-  if (far && e.type === 'pointerup') { if (mode === 'home') enterMkt(); else goHome(); }
+  if (far && e.type === 'pointerup') { if (mode !== 'home') goHome(); else if (dir > 0) enterMkt(); else enterAdm(); }
   else { B.classList.add('unpull'); setTimeout(() => B.classList.remove('unpull'), 450); bump(e.clientX, 3); }
 }
 addEventListener('pointerup', endHp);
 addEventListener('pointercancel', endHp);
 addEventListener('keydown', e => {
-  if (mode === 'mkt' && e.key === 'Escape') goHome();
+  if ((mode === 'mkt' || mode === 'adm') && e.key === 'Escape') goHome();
   else if (mode === 'home' && e.key === 'PageDown') enterMkt();
+  else if (mode === 'home' && e.key === 'PageUp' && ADMIN) enterAdm();
+});
+
+/* ---------- 首页水上：最近查过的几款，点了直接打开 ---------- */
+const rcList = $('#rcList');
+async function loadRecent() {
+  try {
+    const r = await fetch('/api/recent');
+    const rows = r.ok ? await r.json() : [];
+    rcList.innerHTML = rows.map((g, i) => `<li style="--d:${i}"><button type="button" class="rc" data-id="${g.id}">`
+      + `<span class="rn">${esc(g.n)}</span><span class="ri">${g.id}</span><span class="rd">${esc(g.d.slice(5))}</span></button></li>`).join('');
+    $('#recent').hidden = !rows.length;
+  } catch (err) { /* 数仓连不上就不列 */ }
+}
+rcList.addEventListener('click', e => { const b = e.target.closest('.rc'); if (b && mode === 'home') openGame(+b.dataset.id); });
+
+/* ---------- 管理员：右上角钥匙登录；登录后首页往上推，水位升到顶，水下是审核表 ---------- */
+let ADMIN = false;
+const adm = $('#adm'), pw = $('#pw'), login = $('#login'), adBody = $('#adTbl tbody');
+function setAdmin(on) {
+  ADMIN = on;
+  B.classList.toggle('admin', on);
+  $('#keyBtn').setAttribute('aria-label', on ? '退出管理员' : '管理员登录');
+}
+fetch('/api/admin').then(r => r.json()).then(d => setAdmin(!!d.admin)).catch(() => {});
+$('#keyBtn').addEventListener('click', async () => {
+  if (ADMIN) { await fetch('/api/admin', { method: 'DELETE' }); setAdmin(false); return; }
+  const open = !login.classList.contains('open');
+  login.classList.toggle('open', open); login.classList.remove('bad');
+  if (open) { pw.value = ''; pw.focus(); } else q.focus({ preventScroll: true });
+});
+login.addEventListener('submit', async e => {
+  e.preventDefault();
+  let r = null;
+  try { r = await fetch('/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw.value }) }); }
+  catch (err) { /* 连不上按失败处理 */ }
+  if (!r || !r.ok) { login.classList.add('bad'); pw.select(); return; }
+  pw.value = ''; login.classList.remove('open', 'bad'); setAdmin(true);
+  bump(W * .5, 4); q.focus({ preventScroll: true });
+});
+pw.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.stopPropagation(); login.classList.remove('open', 'bad'); q.focus({ preventScroll: true }); }
+});
+$('#logout').addEventListener('click', async () => { await fetch('/api/admin', { method: 'DELETE' }); setAdmin(false); goHome(); });
+$('#admBtn').addEventListener('click', () => { if (mode === 'adm') goHome(); else enterAdm(); });
+
+function enterAdm() {
+  if (mode !== 'home' || !ADMIN) return;
+  stopHomeStat();
+  login.classList.remove('open', 'bad');
+  mode = 'adm'; B.classList.add('adm');
+  R.style.setProperty('--wl', WLA + 'px');
+  home.inert = true; adm.inert = false; adm.scrollTop = 0;
+  q.blur(); bump(W * .5, 3);
+  loadReview();
+}
+const VERDICT_MARK = { '偏高': '↑ 偏高', '偏低': '↓ 偏低', '差不多': '≈ 差不多' };
+function doneText(f) {
+  const res = f._res;
+  if (f.status === '驳回') return '驳回';
+  if (!res) return '采纳';
+  return ['采纳', res.truth ? '真值入库' : '', res.backflow ? '已回流' : res.backflow === false ? '回流失败' : ''].filter(Boolean).join(' · ');
+}
+function reviewRow(f) {
+  const pending = f.status === '待核实';
+  const url = (f.note || '').match(/https?:\/\/\S+/);
+  const note = !f.note ? '' : url ? `<a href="${esc(url[0])}" target="_blank" rel="noopener noreferrer">${esc(f.note)}</a>` : esc(f.note);
+  return `<tr data-id="${f.id}" class="${pending ? '' : 'done'}">`
+    + `<td class="nm">${f.id}</td><td class="gm">${esc(f.n)}<span>${f.appid}</span></td>`
+    + `<td class="nm">${esc(f.at.slice(5, 16))}</td><td class="nm">${esc(f.date)}</td>`
+    + `<td class="nm est">${f.shown == null ? '' : fmt(f.shown)}</td><td>${VERDICT_MARK[f.verdict] || esc(f.verdict)}</td>`
+    + `<td class="nm cl">${f.claimed == null ? '' : fmt(f.claimed)}</td><td class="src">${note}</td>`
+    + `<td class="op">${pending ? '<button type="button" class="hs-act" data-a="采纳">采纳</button><button type="button" class="hs-act" data-a="驳回">驳回</button>'
+      : `<span>${doneText(f)}</span>`}</td></tr>`;
+}
+let REVIEW = [];
+function paintReview() {
+  adBody.innerHTML = REVIEW.length ? REVIEW.map(reviewRow).join('') : '<tr class="done"><td colspan="9">无反馈</td></tr>';
+  $('#adN').textContent = `待核实 ${REVIEW.filter(f => f.status === '待核实').length}`;
+}
+async function loadReview() {
+  try {
+    const r = await fetch('/api/admin/feedback');
+    if (r.status === 401) { setAdmin(false); goHome(); return; }
+    REVIEW = await r.json();
+  } catch (err) { REVIEW = []; }
+  paintReview();
+}
+adBody.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const tr = b.closest('tr'), id = +tr.dataset.id, f = REVIEW.find(x => x.id === id);
+  tr.querySelectorAll('button').forEach(x => { x.disabled = true; });
+  let res;
+  try {
+    const r = await fetch(`/api/admin/feedback/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: b.dataset.a }) });
+    res = await r.json();
+    if (!r.ok) throw new Error(res.error || r.status);
+  } catch (err) {
+    tr.querySelector('.op').innerHTML = `<span class="bad">${esc(String(err.message || err))}</span>`;
+    return;
+  }
+  f.status = res.status; f._res = res;
+  paintReview();
+  bump(W * .5, 3);
 });
 
 /* ---------- 首页现场采集等待态与异常提示 ---------- */
@@ -1182,6 +1296,7 @@ measure();
 fetch('/api/market').then(r => r.json()).then(d => { setMarket(d); if (lastRaw) { G = buildGame(lastRaw); render(); } }).catch(() => {});
 sync();
 home.inert = false;
+loadRecent();
 requestAnimationFrame(frame);
 setTimeout(() => q.focus({ preventScroll: true }), 300);
 })();
