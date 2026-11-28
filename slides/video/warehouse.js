@@ -201,7 +201,7 @@ function drawLoad(ctx, t) {
   if (!visible(12, t)) return;
   const exit = exitOf(12, t);
   withExit(ctx, exit, () => {
-    const a = s0(12) + 0.2;
+    const a = s0(12) + 0.45;  // 等上一镜的 11 张表升出去再进
     // 左边一列行从 SQLite 流进右边的暂存框（虚线），整批落完才在 COMMIT 时变成实线
     const bx = 760;
     const by = 170;
@@ -394,23 +394,15 @@ function drawBoards(ctx, t) {
       const i = k + 1;
       const at = BW.boards[k] - 0.45;
       const next = k < 5 ? BW.boards[k + 1] - 0.45 : Infinity;
-      const inP = ease.outQuint(ramp(t, at, at + 0.55));
-      const outP = ease.inCubic(ramp(t, next, next + 0.45));
+      // 上一张先往左整张推出画面，下一张从右边整张推进来，两张不叠在一起
+      const inP = ease.outQuint(ramp(t, at + 0.2, at + 0.75));
+      const outP = ease.inCubic(ramp(t, next - 0.25, next + 0.2));
       if (inP <= 0 || outP >= 1) continue;
-      const cx = 820 + (1 - inP) * 700 - outP * 700;
-      const marks = BOARDS[i].marks.map((m, j) => ({ mark: m, p: ramp(t, at + 0.6 + j * 0.3, at + 1.1 + j * 0.3) }));
-      drawBoard(ctx, i, cx, 500, 1180, 720, (1 - outP) * Math.min(1, inP * 1.4), marks);
-      // 右边一个词
-      riseSegs(ctx, [disp(BOARDS[i].label, 52, COLOR.acc)], 1520, 520, ramp(t, at + 0.6, at + 1.0), outP);
-    }
-    // 底下一排六个小格子，表示看到第几张
-    for (let k = 0; k < 6; k++) {
-      const on = t >= BW.boards[k] - 0.45 ? 1 : 0;
-      ctx.save();
-      ctx.globalAlpha = ramp(t, s0(15), s0(15) + 0.3);
-      ctx.fillStyle = on ? COLOR.ink : COLOR.line;
-      ctx.fillRect(1520 + k * 30, 600, 20, 6);
-      ctx.restore();
+      const cx = 820 + (1 - inP) * 1200 - outP * 1300;
+      const marks = BOARDS[i].marks.map((m, j) => ({ mark: m, p: ramp(t, at + 0.8 + j * 0.3, at + 1.3 + j * 0.3) }));
+      drawBoard(ctx, i, cx, 500, 1180, 720, 1, marks);
+      // 右边一个词，跟着这张图进出
+      riseSegs(ctx, [disp(BOARDS[i].label, 52, COLOR.acc)], 1520, 520, ramp(t, at + 0.7, at + 1.1), ramp(t, next - 0.3, next));
     }
   });
 }

@@ -144,7 +144,8 @@ const pick = page.locator("#list li", { hasText: "1903340" }).first();
 
 // 镜 17：点开，后台现场走一遍 ETL，水位一路涨，进结果页
 await startShot(17);
-await until(shot(17).start + 0.4);
+// 念到“后台对它单独执行”时才点，结果页大约落在念到装载、估算的时候（查询快的话 5 秒就回来）
+await until(word(17, "后台对它"));
 await press();
 await moveTo(1420, 780, 0.8);
 const began = now();

@@ -507,6 +507,7 @@ function drawRules(ctx, t) {
   const y0 = 340;
   const gap = 150;
   growLine(ctx, [[x - 40, y0 - 70], [x - 40, y0 + gap * 2 + 40]], ease.outQuint(ramp(t, s0(9) + 0.2, s0(9) + 0.9)), { color: COLOR.line, width: 2 });
+  riseSegs(ctx, [disp("清洗日志", 30, COLOR.dim)], x, y0 - 110, ramp(t, s0(9) + 0.3, s0(9) + 0.8));
   RULES.forEach((r, i) => {
     const at = BI.rule[i];
     const y = y0 + i * gap;
