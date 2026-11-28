@@ -47,7 +47,8 @@ const EXTRA2 = { default: 0.9, 2: 1.4, 3: 1.6, 9: 1.4, 15: 1.4, 16: 1.5, 17: 1.0
 const SCRIPT = process.argv.includes("--script");
 // 第五块网页录屏的实际长度：--timeline 时不读（录之前要的是计划的时间表）
 const REC_PATH = join(resolve(process.argv[2]), "rec_shots.json");
-const REC_LENS = SCRIPT && !process.argv.includes("--timeline") && existsSync(REC_PATH) ? JSON.parse(readFileSync(REC_PATH, "utf8")).lens : {};
+const REC = SCRIPT && !process.argv.includes("--timeline") && existsSync(REC_PATH) ? JSON.parse(readFileSync(REC_PATH, "utf8")) : { lens: {} };
+const REC_LENS = REC.lens;
 
 // 每个字念起来占多少“字”的时间：汉字算 1；一串英文字母按一个词算；一串数字按位数算；标点是停顿
 function speechWeights(text) {
@@ -114,8 +115,8 @@ function readStoryboard(voiceDir) {
     }
     shot.start = start;
     shot.secs = Math.round((shot.times[shot.times.length - 1] - start + extra) * FPS) / FPS;
-    // 查询那几镜按网页实际录了多长来（record.mjs 写的 rec_shots.json），只会更长
-    if (SCRIPT && REC_LENS[shot.n]) shot.secs = Math.max(shot.secs, Math.round(REC_LENS[shot.n] * FPS) / FPS);
+    // 查询那几镜按网页实际录了多长来（record.mjs 写的 rec_shots.json）：等待快进过的镜会比计划短一点
+    if (SCRIPT && REC_LENS[shot.n]) shot.secs = Math.round(REC_LENS[shot.n] * FPS) / FPS;
     shot.subs = splitSubtitles(shot);
     start += shot.secs;
   }
@@ -365,7 +366,7 @@ for (const s of chosen) console.log(`镜 ${s.n}：${s.start.toFixed(2)} 秒起�
 const chapters = SCRIPT
   ? [{ from: 1, no: "01", name: "背景" }, { from: 4, no: "02", name: "爬取" }, { from: 10, no: "04", name: "数仓" }, { from: 16, no: "05", name: "查询" }]
   : [{ from: 1, no: "03", name: "建模预测" }];
-const { browser, page } = await openFilm(buildDir, { shots: all, chapters });
+const { browser, page } = await openFilm(buildDir, { shots: all, chapters, rec: REC });
 // --eval "<代码>"：打开页面后先执行一段代码，出样品时切换画法用，比如 --eval "BOX_STYLE='slant'"
 await page.evaluate((list) => { window.SKIPPED = list; }, [...SKIP]);
 const evalIndex = process.argv.indexOf("--eval");

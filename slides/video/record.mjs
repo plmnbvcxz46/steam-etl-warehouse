@@ -9,14 +9,16 @@
 // 得到 build/query_raw.mp4，长度正好是镜 16–20，1536×864。
 
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn, execSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const { chromium } = createRequire(join(execSync("npm root -g").toString().trim(), "_"))("playwright");
 const buildDir = resolve(process.argv[2]);
+const HERE = dirname(fileURLToPath(import.meta.url));
 const URL = "http://127.0.0.1:5000/";
-const GAME = "光与影";
+const GAME = "Clair Obscur";  // 用英文名搜
 const FPS = 60;
 
 // 管理员密码只从 .env 读，不写进代码
@@ -41,32 +43,26 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1536, height: 864 }, deviceScaleFactor: 1, locale: "zh-CN" });
 page.on("pageerror", (e) => console.error("页面出错：", e.message));
 
-// 无头浏览器不画鼠标：注入一个箭头，跟着 mousemove 走；按下时缩一下
-await page.addInitScript(() => {
-  addEventListener("DOMContentLoaded", () => {
-    const c = document.createElement("div");
-    c.id = "__cursor";
-    c.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30"><path d="M2 2 L2 24 L8 18.5 L12.5 28 L16.5 26.2 L12 17 L20 17 Z" fill="#10202E" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>';
-    Object.assign(c.style, { position: "fixed", left: "-50px", top: "-50px", zIndex: 2147483647, pointerEvents: "none", transition: "transform .08s" });
-    document.body.appendChild(c);
-    addEventListener("mousemove", (e) => { c.style.left = e.clientX - 2 + "px"; c.style.top = e.clientY - 2 + "px"; }, true);
-    addEventListener("mousedown", () => { c.style.transform = "scale(.85)"; }, true);
-    addEventListener("mouseup", () => { c.style.transform = ""; }, true);
-  });
-});
+// 无头浏览器不画鼠标。截屏只在页面重画时才来帧，间隔忽长忽短（实测 2–5 个输出帧才来一帧），
+// 录进去的鼠标怎么动都是一顿一顿的。所以鼠标不在页面里画：这里只记下每次移动（何时、从哪到哪、多久）
+// 和每次按下，录完由 cursor.py 按 60 帧/秒逐帧画上去，轨迹是算出来的，一定顺滑。
+const CURSOR = [];  // {at, x0, y0, x1, y1, dur} 移动；{at, down: true/false} 按下、抬起
+const recAt = () => now() - clock0 - offset;  // 录制钟上的此刻，和帧的 at 同一把尺
 
 let mouse = { x: 1300, y: 760 };
-// 鼠标平滑移到 (x, y)：缓动，dur 秒
+// 鼠标移到 (x, y)：箭头在页面里缓动 dur 秒，到位后真鼠标跳过去
 async function moveTo(x, y, dur = 0.6) {
-  const steps = Math.max(8, Math.round(dur * 60));
-  const from = { ...mouse };
-  for (let i = 1; i <= steps; i++) {
-    const p = i / steps;
-    const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-    await page.mouse.move(from.x + (x - from.x) * e, from.y + (y - from.y) * e);
-    await page.waitForTimeout(1000 / 60);
-  }
+  if (recording) CURSOR.push({ at: recAt(), x0: mouse.x, y0: mouse.y, x1: x, y1: y, dur });
+  await page.waitForTimeout(dur * 1000);
+  await page.mouse.move(x, y);
   mouse = { x, y };
+}
+async function press() {
+  if (recording) CURSOR.push({ at: recAt(), down: true });
+  await page.mouse.down();
+  await page.waitForTimeout(90);
+  if (recording) CURSOR.push({ at: recAt(), down: false });
+  await page.mouse.up();
 }
 async function center(selector) {
   const box = await page.locator(selector).first().boundingBox();
@@ -76,9 +72,7 @@ async function center(selector) {
 async function clickOn(selector, dur = 0.6) {
   const [x, y] = await center(selector);
   await moveTo(x, y, dur);
-  await page.mouse.down();
-  await page.waitForTimeout(90);
-  await page.mouse.up();
+  await press();
 }
 async function typeSlow(text, delay = 130) {
   await page.keyboard.type(text, { delay });
@@ -137,7 +131,7 @@ await startShot(16);
 await until(shot(16).start + 2.6);
 await clickOn("#q", 0.7);
 await until(word(16, "中文名"));
-await typeSlow(GAME, 220);
+await typeSlow(GAME, 110);
 await until(word(16, "候选"));
 await page.waitForSelector("#list li");
 await until(word(16, "再补上") + 0.3);
@@ -151,13 +145,14 @@ const pick = page.locator("#list li", { hasText: "1903340" }).first();
 // 镜 17：点开，后台现场走一遍 ETL，水位一路涨，进结果页
 await startShot(17);
 await until(shot(17).start + 0.4);
-await page.mouse.down();
-await page.waitForTimeout(90);
-await page.mouse.up();
+await press();
 await moveTo(1420, 780, 0.8);
 const began = now();
 await page.waitForFunction(() => !!document.querySelector(".res"), null, { timeout: 60000 });
 const QUERY_SECS = Math.round(now() - began);
+// 等查询的这一段在录制钟上的起止（帧的 at 用同一把尺）
+const waitFrom = began - clock0 - offset;
+const waitTo = now() - clock0 - offset;
 console.log(`现场查询用了 ${QUERY_SECS} 秒`);
 
 // 镜 18：结果第 1 页停着看估算和区间
@@ -215,6 +210,8 @@ await page.waitForTimeout(2500);
 await page.mouse.move(mouse.x, mouse.y);
 offset += now() - pause0;  // 停的这段整个挪掉，镜 20 接着镜 19
 recording = true;
+// 停录时鼠标去点过审核按钮，接着录时箭头直接放在鼠标现在的位置
+CURSOR.push({ at: recAt(), x0: mouse.x, y0: mouse.y, x1: mouse.x, y1: mouse.y, dur: 0 });
 
 // 镜 20：首页往下拉到市场看板，看右上角的款数
 await until(shot(20).start + 0.3);
@@ -224,7 +221,26 @@ await until(shot(20).start + shot(20).secs);
 const lens = {};
 for (const n of [16, 17, 18, 19]) lens[n] = shot(n).secs + (SHIFT[n + 1] - SHIFT[n]);
 lens[20] = shot(20).secs;
-writeFileSync(join(buildDir, "rec_shots.json"), JSON.stringify({ lens, query_secs: QUERY_SECS }));
+
+// 现场查询慢（联网快慢每次不同，录到过 5–34 秒）：等待的这一段快进，压到镜 17 计划的长度里，
+// 结果页在镜 17 结束前 1 秒出来。右栏写实际秒数和“快进”，不瞒着
+const room = shot(17).start + shot(17).secs - 1.0 - (T0 + waitFrom);  // 计划里留给等待的秒数
+const saved = Math.max(0, (waitTo - waitFrom) - room);
+if (saved > 0) {
+  const k = room / (waitTo - waitFrom);
+  for (const f of frames) {
+    if (f.at > waitTo) f.at -= saved;
+    else if (f.at > waitFrom) f.at = waitFrom + (f.at - waitFrom) * k;
+  }
+  for (const c of CURSOR) {
+    if (c.at > waitTo) c.at -= saved;
+    else if (c.at > waitFrom) c.at = waitFrom + (c.at - waitFrom) * k;
+  }
+  lens[17] -= saved;
+  shift -= saved;
+  console.log(`等待快进 ${(1 / k).toFixed(1)} 倍，省下 ${saved.toFixed(1)} 秒`);
+}
+writeFileSync(join(buildDir, "rec_shots.json"), JSON.stringify({ lens, query_secs: QUERY_SECS, fast: saved > 0 ? +(1 / (room / (waitTo - waitFrom))).toFixed(1) : 1 }));
 console.log("每镜实际长度：", lens);
 recording = false;
 await cdp.send("Page.stopScreencast");
@@ -241,8 +257,13 @@ for (let f = 0; f < Math.round(total * FPS); f++) {
   list.push(`file '${frames[j].file}'\nduration ${1 / FPS}`);
 }
 writeFileSync(join(frameDir, "list.txt"), list.join("\n") + "\n");
-const out = join(buildDir, "query_raw.mp4");
+const bare = join(buildDir, "query_bare.mp4");
 await new Promise((r, rej) => spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", join(frameDir, "list.txt"),
-  "-vf", "scale=1536:864,fps=60", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", out], { stdio: "inherit" })
+  "-vf", "scale=1536:864,fps=60", "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p", bare], { stdio: "inherit" })
   .on("close", (c) => (c === 0 ? r() : rej(new Error("ffmpeg " + c)))));
+// 鼠标：起点在 (1300, 760)
+writeFileSync(join(buildDir, "cursor.json"), JSON.stringify({ start: { x: 1300, y: 760 }, events: CURSOR }));
+const out = join(buildDir, "query_raw.mp4");
+await new Promise((r, rej) => spawn("python3", [join(HERE, "cursor.py"), bare, join(buildDir, "cursor.json"), out], { stdio: "inherit" })
+  .on("close", (c) => (c === 0 ? r() : rej(new Error("cursor.py " + c)))));
 console.log(`录完：${frames.length} 帧，${total.toFixed(2)} 秒 → ${out}`);

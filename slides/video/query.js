@@ -65,6 +65,13 @@ function drawQuery(ctx, chart, t) {
         riseSegs(ctx, [num(`${i + 1}`, 24, color), disp("  " + nm, 34, color)], QCOL, y, ramp(t, s0(17) + 0.1 + i * 0.06, s0(17) + 0.5 + i * 0.06));
         riseSegs(ctx, [cjk(tags[i], 18, COLOR.dim)], QCOL + 44, y + 32, ramp(t, at, at + 0.35));
       });
+      // 现场查询实际用了几秒；等待被快进过的话写上倍数
+      const rec = STORY.rec || {};
+      if (rec.query_secs) {
+        const at = BQ.steps[1];
+        riseSegs(ctx, [cjk("现场 ", 20, COLOR.dim), num(String(rec.query_secs), 30), cjk(" 秒", 20, COLOR.dim)], QCOL, 820, ramp(t, at, at + 0.4));
+        if (rec.fast > 1) riseSegs(ctx, [cjk("快进 ×" + rec.fast, 20, COLOR.acc)], QCOL, 856, ramp(t, at + 0.1, at + 0.5));
+      }
     });
   }
   // 镜 18：结果
