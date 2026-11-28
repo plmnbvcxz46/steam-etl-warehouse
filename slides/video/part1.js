@@ -97,7 +97,7 @@ function buildBeats() {
     s6: shot(6).start,
   };
   // 镜 1：公式一块块出来
-  b.formulaIn = b.s1 + 0.25;
+  b.formulaIn = b.s1 + (STORY.chapters ? CARD_SECS : 0) + 0.25;  // 有章节标题卡时等它收走
   b.review = word(1, "评测数") - 0.05;
   b.times = word(1, "乘以");
   b.k = word(1, "k");
