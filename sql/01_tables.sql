@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS fact_feedback (
     submitted_at  DATETIME                           NOT NULL,
     verdict       ENUM ('偏高', '偏低', '差不多')      NOT NULL,
     claimed_value BIGINT UNSIGNED,  -- 用户给的真值，可空
+    report_date   DATE,             -- 真值对应的公布/快照日期，可空（空则默认同该样本的 cutoff_date）
     source_note   VARCHAR(500),
     status        ENUM ('待核实', '采纳', '驳回')      NOT NULL DEFAULT '待核实',
     PRIMARY KEY (feedback_id),
