@@ -536,7 +536,7 @@ function draw3() {
   s += T(xe + 8, ym + 5, 'z fw2', '中位' + sp(fmt(MED), 'n fw', 'dx="8" font-size="16" font-weight="600"'), 'font-size="12"');
   s += L(x0, yu, xe, yu, 'sE', 'stroke-width="2"');
   const yLbl = Math.abs(yu - ym) < 16 ? (yu < ym ? ym - 16 : ym + 20) : yu + 5;
-  s += T(xe + 8, yLbl, 'n fe', esc(G.n) + sp(fmtU(G.U), 'n', 'dx="8" font-size="18" font-weight="700"'), 'font-size="13" font-weight="600"');
+  s += T(xe + 8, yLbl, 'n fe', esc(G.n) + sp(fmtU(G.U), 'n', 'dx="8" font-size="18" font-weight="700"'), 'font-size="13" font-weight="600" data-cut');
 
   /* 水下：分位数 */
   const qx = Math.round(C(9.2)), qw = W - M - qx;
@@ -550,6 +550,12 @@ function draw3() {
   s += kv(qx, 362, '估算', fmtU(G.U), '', true, { c: 'fe' });
   s += kv(qx + qw * .5, 362, '排位', '前 ' + G.PCT.toFixed(1) + '%', '', true);
   p.sd.innerHTML = s;
+  /* 游戏名太长会压到右边的分位数：名字从尾部截短，加省略号 */
+  const lbl = p.sd.querySelector('[data-cut]'), nm = lbl && lbl.firstChild;
+  if (nm && nm.nodeType === 3) {
+    const full = nm.data;
+    for (let k = full.length; k > 1 && lbl.getBBox().x + lbl.getBBox().width > qx - 24; k--) nm.data = full.slice(0, k - 1).trimEnd() + '…';
+  }
 }
 
 /* ---------- 05 反馈：填的数和估算区间比 ---------- */
@@ -901,16 +907,21 @@ async function openGame(appid, afterQuery = false) {
   }
 }
 
-/* ---------- 搜索：按名字或 appid 查 dim_game ---------- */
+/* ---------- 搜索：按名字或 appid 查，先数仓（dim_game）后 Steam 商店 ---------- */
 let hits = [], searchSeq = 0, searchTimer = null;
 async function runSearch() {
   const s = q.value.trim(), seq = ++searchSeq;
   if (!s) { hits = []; renderList(); return; }
-  try {
-    const r = await fetch('/api/search?q=' + encodeURIComponent(s));
-    const data = r.ok ? await r.json() : [];
-    if (seq === searchSeq) { hits = data; renderList(); }
-  } catch (err) { /* 搜不到就不出候选，回车时按 appid 处理 */ }
+  /* 先出数仓里的（快），再带 steam=1 补上 Steam 搜到的（要等一两秒） */
+  for (const more of ['', '&steam=1']) {
+    try {
+      const r = await fetch('/api/search?q=' + encodeURIComponent(s) + more);
+      const data = r.ok ? await r.json() : [];
+      if (seq !== searchSeq) return;
+      if (data.length > hits.length || !more) { hits = data; renderList(); }
+      if (data.length >= 10 || /^\d+$/.test(s)) return;
+    } catch (err) { /* 搜不到就不出候选，回车时按 appid 处理 */ }
+  }
 }
 function renderList() {
   list.innerHTML = hits.map((g, i) =>
