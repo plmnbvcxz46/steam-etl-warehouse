@@ -1,56 +1,51 @@
-# 交接说明（2026-11-28，本机 → 云端）
+# 交接说明（云端会话的记忆）
 
-给接手的云端会话。读完、照"第一步"把环境搭好以后，删掉这个文件再提交（`git rm HANDOFF.md`），内容不进别的文档。
+云端容器没有记忆目录，回收后什么都不留，进度和用户偏好记在这里。接手的会话先读这个文件。课程交完（12-06）后删掉（`git rm HANDOFF.md`），内容不进别的文档。
 
-## 现在的状态
+## 进度（2026-11-28）
 
-- `main` 是 `3689b2b` 之后这一个提交，全部推送了，没有别的分支。`pytest` 126 个全过。
-- 设计以 `docs/DEVELOPMENT.md` 为准，讲稿是 `docs/PRESENTATION.md`，网页的美术规范是 `web/DESIGN.md`，代码规范看 `AGENTS.md`。
-- 已经做完：数仓（11 张表、约 362 万行、5 个视图）、FineBI 看板 7 张图、网页"水线"：
-  - 搜索：先查数仓，再补 Steam 商店搜索。
-  - 现场查询：约 10 秒，等待时水位就是进度。
-  - 结果 5 页：估算、历史、模型、销量、反馈。
-  - 首页往下拉：ECharts 市场看板。
-  - 首页水上：最近查过的 5 款。
-  - 右上角钥匙：管理员登录。登录后首页往上推，水位升到顶，出现审核表；采纳带真值的反馈会回流 SQLite 和手填 CSV。
+- 已做完：数仓（11 张表、约 362 万行、5 个视图）、FineBI 看板 7 张图、网页"水线"（搜索、现场查询、结果 5 页、市场看板、反馈审核回流）。`pytest` 126 个全过。
+- 已做完：`docs/diagrams/` 两张图，给仓库外的 `07.数据流向架构图`，用户回电脑后复制过去。
+  - `数据流向图.png`：Mermaid 源文件 `dataflow.mmd`，照第 02 组的样子分六个阶段（采集、清洗与样本、建模与检验、装载入仓、分析展示、网页应用），含 archive 里原项目的预测部分。
+  - `架构图.png`：源文件 `architecture.html`（SVG），`node docs/diagrams/render.js architecture 架构图` 导出。六层（公共支撑、数据源、采集与清洗、建模、数据仓库、应用）加右栏技术栈、外部服务、核心特色。
+- 正在做：讲解视频（见下）。
+- 没开始：`01.PPT`（答辩 PPT）、`02.大作业报告`，都在仓库外面。
 
-## 第一步：还原数据
+## 云端环境怎么搭
 
-数据不在 git 里，放在 Release `data-2026-11-28`（`steam.db` 加冻结模型，157 MB 的 zip）。步骤写在 Release 说明里：
+数据不在 git 里，在 Release `data-2026-11-28`（`steam.db` 加冻结模型，157 MB 的 zip）。
 
 ```bash
-gh release download data-2026-11-28 -R plmnbvcxz46/steam-etl-warehouse
-unzip steam-data-2026-11-28.zip      # 在仓库根目录，落到 data/
-pip install -r requirements.txt
-# 装 MySQL 8，建库 steam_dw；按 .env.example 写 .env：MYSQL_*，ADMIN_PASSWORD 自己生成
-python -m warehouse                  # 建表、装载、建视图，几分钟
-python -m pytest -q
-python -m web                        # http://127.0.0.1:5000，启动后市场看板在后台算约 1 分钟
+# gh release download 走 GraphQL，云端被拦；用 REST 按资源编号下
+gh api repos/plmnbvcxz46/steam-etl-warehouse/releases/tags/data-2026-11-28 --jq '.assets[] | "\(.id) \(.name)"'
+gh api -H "Accept: application/octet-stream" repos/plmnbvcxz46/steam-etl-warehouse/releases/assets/<编号> > /tmp/steam-data.zip
+unzip -o /tmp/steam-data.zip          # 在仓库根目录，落到 data/
+pip install --ignore-installed blinker -r requirements.txt
+apt-get install -y mysql-server fonts-noto-cjk
 ```
 
-- 没有 `ITAD_API_KEY`：现场查询新游戏时采不到价格历史。录视频挑快照里已有今天 `query` 样本的游戏。
-- 注意"只估今天"：网页只认今天（UTC）采的 `query` 样本，不是今天的就会去现场查询。到第二天，快照里的 5 款也会触发现场查询，没有 ITAD 密钥时价格那一路会缺。先试一款，看能不能走通。
-- 数仓建好后，`fact_feedback` 是空的。要演示审核，就在网页反馈页先提交一条。
+- 密钥：用户放在云端环境变量里（`ITAD_API_KEY`、`MYSQL_*`、`ADMIN_PASSWORD`）。代码只读 `.env` 文件，所以要从环境变量生成 `.env`，不入 git。
+- MySQL：`mkdir -p /var/run/mysqld && chown mysql:mysql /var/run/mysqld`，后台跑 `mysqld_safe`，用 root 建库 `steam_dw` 和环境变量里的账号，再 `python -m warehouse`（约 1 分钟）。容器重启后 mysqld 会停，要重新拉起来，数据还在。
+- 网页：`python -m web`，http://127.0.0.1:5000。
+- Mermaid 导出：`npm install @mermaid-js/mermaid-cli`（设 `PUPPETEER_SKIP_DOWNLOAD=1`），puppeteer 配置里 `executablePath` 指向 `/opt/pw-browsers/chromium`，加 `--no-sandbox`；字体用 Noto Sans CJK SC。
+- 有 ITAD 密钥，现场查询五路都通（11-28 试过 Team Fortress 2，约 20 秒）。
 
-## 接下来要做的
+## 讲解视频
 
-1. **录讲解视频**：用户没有电脑，只能在手机上看。在云端用无头浏览器录屏，渲染成视频发给用户。要求：10 分钟以内，先写剧本再录。演示路线大致是：
-   - 搜索，现场查询（水位上涨）
-   - 结果 5 页
-   - 首页往下拉，市场看板
-   - 提交一条反馈，登录，往上推进审核，采纳
-   - 回到看板，能看到数变了
+- 用户没有电脑，只能在手机上看。在云端用无头浏览器录屏，渲染成视频发给用户。10 分钟以内，先写剧本，剧本给用户看过再录。
+- 已经给用户看过大纲（约 7 分钟，1536×864）：开场首页 → 搜索"星露谷" → 现场查询（水位上涨）→ 结果 5 页 → 往下拉市场看板 → 提交反馈、登录、往上推进审核、采纳 → 回看板看数变了。
+- 等用户定的两件事：
+  - 旁白：用阿里云百炼 CosyVoice（要用户把百炼的 key 放进环境变量，复用 `slides/video/voice.py`），还是先做无声字幕版。
+  - 演示游戏：建议 Stardew Valley（413150）。网页只认今天（UTC）采的样本，同一天第二次查不会再涨水位；重录要换游戏或等第二天。
+- `slides/video/` 是原项目的讲解动画（28 镜，4 分 24 秒），不是这次的网页演示，录屏可以参考它的 `render.mjs` 逐帧录制的做法。
+- 数仓建好后 `fact_feedback` 是空的，演示审核要先在网页反馈页提交一条。
 
-   剧本先给用户看过再录。
-2. **数据流向图和架构图**：放进 `07.数据流向架构图`。这个文件夹在仓库外面，云端拿不到，先把图放进仓库，等用户回到电脑再复制过去。已经和用户讨论过（参考第 02 组）：
-   - **数据流向图**：主干照老师的思路排成一行：数据源 → 采集 → 清洗和建模（SQLite）→ 编程 ETL → MySQL → FineBI 和网页看板。下面画两个回路：现场查询、反馈审核回流。每格只写模块名和产出的表，不画细节。
-   - **架构图**：分层，从下往上：数据源、采集与清洗、建模、数据仓库、应用。右侧一栏放技术栈和特色。"公共支撑"那层要不要单列还没定。用户还没拍板，先讨论再动手。
-3. 还没开始的：`01.PPT`（答辩 PPT）、`02.大作业报告`，也都在仓库外面。
-
-## 用户的偏好（本机记忆里的，云端看不到）
+## 用户的偏好
 
 - **先讨论再动手**：新设计一次推一两个点，别弹选择题，文档先给大纲。已经定下的设计，同步时直接改。
 - **别越做越多**：只做最小版本，不拿截止日期压用户。
+- **不要力大砖飞**：有现成工具就用现成工具（比如流程图用 Mermaid），别一笔笔硬画。
+- **参考第 02 组**：图、PPT、报告的样子和范围以第 02 组为准，只做他们有的部分。
 - **大白话**：讲概念先讲用途和真实例子。用户不听课。
 - **页面上的文字服务于设计**：页面上只放名词、数字、单位。不写句子、问句、口语、注脚和操作说明，这些留给讲稿。
 - **网页的美术**：
