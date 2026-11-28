@@ -682,7 +682,8 @@ flowchart TB
 5 路线程同时联网，每路各开一个 SQLite 连接。只有两处有先后，放在同一路里按顺序跑：评测抽样要用商店信息里的上架时间，价格历史要先把 appid 换成 ITAD 的编号。
 
 ```mermaid
-flowchart LR
+flowchart TB
+    S["开始采集"] --> L1 & L2 & L3 & L4 & L5
     subgraph L1["第 1 路"]
         A1["商店信息"] --> A2["评测抽样"]
     end
@@ -698,6 +699,7 @@ flowchart LR
     subgraph L5["第 5 路"]
         E1["评测数"]
     end
+    L1 & L2 & L3 & L4 & L5 --> F["5 路都完成，进入清洗"]
 ```
 
 | 采什么 | 从哪 | 发几次请求 | 写进哪张表、怎么写 | Stardew 这次 |
