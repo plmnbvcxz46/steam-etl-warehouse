@@ -7,11 +7,16 @@
 - POST /api/query/<appid>   没有 query 样本的游戏：后台跑单款查询（采集、清洗）再重新装载数仓
 - GET  /api/query/<appid>   上面那个任务走到哪一步
 - POST /api/feedback        实测反馈，写进 fact_feedback，状态"待核实"
+- GET  /api/recent          最近查过的几款（query 样本），首页水上列出来
+- GET/POST /api/admin       管理员登录状态 / 登录（密码在 .env 的 ADMIN_PASSWORD），DELETE 退出
+- GET  /api/admin/feedback  反馈列表，待核实的在前（要登录）
+- POST /api/admin/feedback/<id>  采纳或驳回一条（要登录），采纳带真值的写回 fact_sales 并回流 SQLite
 
 网页只估今天：只看 query 样本，train、calib 样本的真值都是历史快照，不上网页。
 估算在 query 样本第一次被打开时算一次，写进 fact_sales.estimate 和 fact_estimate。
 """
 
+import hmac
 import logging
 import math
 import os
@@ -25,20 +30,25 @@ import joblib
 import numpy as np
 import pandas as pd
 import requests
-from flask import Flask, jsonify, render_template, request
+from dotenv import dotenv_values
+from flask import Flask, jsonify, render_template, request, session
 
 from common.clock import now_utc_str
 from common.log import setup_logging
-from common.paths import DB_PATH, FROZEN_MODEL_PATH, PROJECT_ROOT
+from common.paths import DB_PATH, ENV_PATH, FROZEN_MODEL_PATH, PROJECT_ROOT
+from crawler.sources.manual_truth import SOURCE_CSV
 from pipeline.review_counts import LANGUAGES
 from query.__main__ import confidence_label, estimate_parts
 from warehouse.load import connect_mysql
-from web import board
+from web import board, review
 
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 app.json.ensure_ascii = False
+ENV = dotenv_values(ENV_PATH)
+# 登录状态记在签名过的 cookie 里；.env 没给密钥就每次启动随机一个，重启后要重新登录
+app.secret_key = ENV.get("FLASK_SECRET_KEY") or os.urandom(24)
 
 FROZEN = joblib.load(FROZEN_MODEL_PATH)
 MODEL_VERSION = "frozen-" + datetime.fromtimestamp(FROZEN_MODEL_PATH.stat().st_mtime).strftime("%Y%m%d")
@@ -380,6 +390,85 @@ def feedback():
         my.close()
     logger.info("反馈 %d：%s %s %s", feedback_id, sample_id, verdict, claimed)
     return jsonify(id=feedback_id, status="待核实")
+
+
+# ---------------------------------------------------------------- 首页：最近查过
+
+
+@app.get("/api/recent")
+def recent():
+    rows = mysql_rows(
+        "SELECT s.appid, g.name, s.cutoff_date FROM fact_sales s JOIN dim_game g ON g.appid = s.appid"
+        " LEFT JOIN fact_estimate e ON e.sample_id = s.sample_id"
+        " WHERE s.split = 'query' ORDER BY s.cutoff_date DESC, e.estimated_at DESC LIMIT 5"
+    )
+    return jsonify([{"id": a, "n": n, "d": str(d)} for a, n, d in rows])
+
+
+# ---------------------------------------------------------------- 管理员：审核反馈
+
+
+def is_admin():
+    return session.get("admin") is True
+
+
+@app.get("/api/admin")
+def admin_state():
+    return jsonify(admin=is_admin())
+
+
+@app.post("/api/admin")
+def admin_login():
+    password = ENV.get("ADMIN_PASSWORD")
+    if not password:
+        return jsonify(error="未设置"), 503
+    given = str((request.get_json(silent=True) or {}).get("password", ""))
+    if not hmac.compare_digest(given.encode(), password.encode()):
+        logger.warning("管理员登录失败")
+        return jsonify(error="密码"), 403
+    session["admin"] = True
+    return jsonify(admin=True)
+
+
+@app.delete("/api/admin")
+def admin_logout():
+    session.pop("admin", None)
+    return jsonify(admin=False)
+
+
+@app.get("/api/admin/feedback")
+def admin_feedback():
+    if not is_admin():
+        return jsonify(error="未登录"), 401
+    my = connect_mysql()
+    try:
+        rows = review.list_feedback(my)
+    finally:
+        my.close()
+    keys = ["id", "appid", "n", "at", "date", "shown", "verdict", "claimed", "note", "status"]
+    return jsonify([dict(zip(keys, [str(v) if k in ("at", "date") else v for k, v in zip(keys, r)])) for r in rows])
+
+
+@app.post("/api/admin/feedback/<int:feedback_id>")
+def admin_review(feedback_id):
+    if not is_admin():
+        return jsonify(error="未登录"), 401
+    action = (request.get_json(silent=True) or {}).get("action")
+    if action not in (review.ADOPTED, review.REJECTED):
+        return jsonify(error="操作"), 400
+    my = connect_mysql()
+    try:
+        if action == review.ADOPTED:
+            result = review.adopt(my, feedback_id, DB_PATH, SOURCE_CSV)
+        else:
+            result = review.reject(my, feedback_id)
+    except review.ReviewError as e:
+        return jsonify(error=str(e)), 409
+    finally:
+        my.close()
+    if result.get("truth"):
+        board.refresh_in_background()  # 真值进了 v_market，看板跟着重算
+    return jsonify(result)
 
 
 def main():

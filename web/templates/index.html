@@ -20,12 +20,13 @@
 <svg id="surfLine" preserveAspectRatio="none" aria-hidden="true"><path class="s"/></svg>
 
 <section id="home">
+  <nav id="recent" aria-label="最近查过"><div class="rc-hd">最近</div><ul id="rcList"></ul></nav>
   <form id="search" role="search" autocomplete="off">
     <div class="field">
       <label for="q" class="vh">游戏名或 appid</label>
       <input id="q" type="search" placeholder="游戏名 / appid" spellcheck="false" enterkeyhint="search">
       <button class="go" id="goBtn" type="submit" aria-label="搜索">
-        <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5.5 5.5"/></svg>
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5.5 5.5"/></svg>
       </button>
     </div>
     <ul id="list" aria-label="候选"></ul>
@@ -48,6 +49,25 @@
   </div>
 </section>
 <button id="mktBtn" type="button" aria-label="市场看板"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>
+
+<!-- 管理员：右上角钥匙登录；登录后首页往上推，水位升到顶，水下是审核表 -->
+<form id="login" autocomplete="off">
+  <label for="pw" class="vh">管理员密码</label>
+  <input id="pw" type="password" placeholder="密码" autocomplete="current-password">
+  <button id="keyBtn" type="button" aria-label="管理员登录">
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="6.5" cy="13.5" r="3.5"/><path d="M9 11l8-8M14 6l2.5 2.5M12 8l2 2"/></svg>
+  </button>
+</form>
+<button id="admBtn" type="button" aria-label="审核"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12l5-5 5 5"/></svg></button>
+<section id="adm" aria-label="审核" inert>
+  <div class="ad-in">
+    <div class="ad-hd"><span>审核</span><span class="ad-r"><span id="adN"></span><button type="button" class="hs-act" id="logout">退出</button></span></div>
+    <table id="adTbl">
+      <thead><tr><th>编号</th><th>游戏</th><th>提交</th><th>截至</th><th class="nm">估算</th><th>评价</th><th class="nm">实测</th><th>来源</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
 
 <header id="bar" inert>
   <button id="homeBtn" type="button" aria-label="重新搜索">
@@ -84,7 +104,7 @@
     <div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="反馈与估算对比"></svg></div></div>
   </section>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>  <!-- ECharts 5.5.1，下载到本地，答辩没网也能画 -->
 <script src="{{ url_for('static', filename='board.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
