@@ -35,15 +35,15 @@
 
 <section id="mkt" aria-label="市场看板" inert>
   <div class="mk-in">
-    <div class="mk-hd">市场<span>7</span></div>
+    <div class="mk-hd">市场<span id="mkAt"></span></div>
     <div class="mk-grid">
-      <figure><figcaption><b>01</b>销量分档</figcaption><img src="{{ url_for('static', filename='bi/01-sales-tier.svg') }}" alt="销量分档" loading="lazy" draggable="false"></figure>
-      <figure><figcaption><b>02</b>价格档</figcaption><img src="{{ url_for('static', filename='bi/02-price.svg') }}" alt="价格档" loading="lazy" draggable="false"></figure>
-      <figure><figcaption><b>03</b>标签</figcaption><img src="{{ url_for('static', filename='bi/03-tag.svg') }}" alt="标签" loading="lazy" draggable="false"></figure>
-      <figure><figcaption><b>04</b>打折</figcaption><img src="{{ url_for('static', filename='bi/04-discount.svg') }}" alt="打折" loading="lazy" draggable="false"></figure>
-      <figure><figcaption><b>05</b>上架月份</figcaption><img src="{{ url_for('static', filename='bi/05-month.svg') }}" alt="上架月份" loading="lazy" draggable="false"></figure>
-      <figure><figcaption><b>06</b>游玩时长</figcaption><img src="{{ url_for('static', filename='bi/06-playtime.svg') }}" alt="游玩时长" loading="lazy" draggable="false"></figure>
-      <figure class="wide"><figcaption><b>07</b>语言</figcaption><img src="{{ url_for('static', filename='bi/07-language.svg') }}" alt="语言" loading="lazy" draggable="false"></figure>
+      <figure><figcaption><b>01</b>销量分档</figcaption><div class="ch" id="ch-sales" role="img" aria-label="销量分档"></div><div class="lg" id="lg-sales"></div></figure>
+      <figure><figcaption><b>02</b>价格档</figcaption><div class="ch" id="ch-price" role="img" aria-label="价格档"></div><div class="lg" id="lg-price"></div></figure>
+      <figure><figcaption><b>03</b>标签</figcaption><div class="ch" id="ch-tag" role="img" aria-label="标签"></div><div class="lg" id="lg-tag"></div></figure>
+      <figure><figcaption><b>04</b>打折</figcaption><div class="ch" id="ch-discount" role="img" aria-label="打折"></div><div class="lg" id="lg-discount"></div></figure>
+      <figure><figcaption><b>05</b>上架月份</figcaption><div class="ch" id="ch-month" role="img" aria-label="上架月份"></div><div class="lg" id="lg-month"></div></figure>
+      <figure><figcaption><b>06</b>游玩时长</figcaption><div class="ch" id="ch-playtime" role="img" aria-label="游玩时长"></div><div class="lg" id="lg-playtime"></div></figure>
+      <figure class="wide"><figcaption><b>07</b>语言</figcaption><div class="ch" id="ch-language" role="img" aria-label="语言"></div><div class="lg" id="lg-language"></div></figure>
     </div>
   </div>
 </section>
@@ -84,6 +84,8 @@
     <div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="反馈与估算对比"></svg></div></div>
   </section>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="{{ url_for('static', filename='board.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

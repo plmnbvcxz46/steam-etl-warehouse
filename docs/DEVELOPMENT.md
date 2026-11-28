@@ -130,11 +130,12 @@ flowchart LR
 
 `python -m web` 启动，浏览器打开 `http://127.0.0.1:5000`。Flask 一个文件（`web/app.py`），页面分三个文件：`web/templates/index.html`、`web/static/style.css`、`web/static/app.js`。页面设计见 `web/DESIGN.md`。
 
-首页往下拉是市场看板：水位降到底部，水上露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 4 节）。图由 `python -m web.charts` 从 MySQL 的视图读数，用 matplotlib 画成 SVG，放在 `web/static/bi/`；数仓重新装载、或者现场查询过新游戏后，重跑一次就更新（约 1 分钟，主要花在 `v_playtime`）。
+首页往下拉是市场看板：水位降到底部，水上露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 4 节）。数据由 `web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`web/static/board.js`），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
 
 | 接口 | 做什么 | 读写 |
 | --- | --- | --- |
 | `GET /api/market` | 全市场销量分布：log10(销量) 从 1 到 8 每 0.025 一格的款数、中位数、款数 | 读 `v_market` |
+| `GET /api/board` | 市场看板 7 张图的数据，最近一次算好的结果 | 读 5 个视图和 `dim_game_tag`、`dim_game`、`fact_price_summary` |
 | `GET /api/search?q=` | 按名字或 appid 找游戏，评测多的排前面，最多 10 个 | 读 `dim_game`、`fact_sales` |
 | `GET /api/game/<appid>` | 这款游戏今天的 `query` 样本（不是今天的返回 404，前端转去现场查询）：商店、价格、在线、评测数据和估算。价格和在线只取到截止日 | 读维度、中心、汇总和明细表；模型输入从 SQLite 的 `cleaned_samples` 读 |
 | `POST /api/query/<appid>` | 没有今天的 `query` 样本的游戏：后台依次跑 `python -m query`（清掉这款旧的 `query` 数据、并行采集、只清洗这一款）和 `python -m warehouse --appid`（只装这一款） | 写 SQLite、MySQL |
