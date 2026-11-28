@@ -837,30 +837,46 @@ addEventListener('keydown', e => {
 });
 
 /* ---------- 首页现场采集等待态与异常提示 ---------- */
-let crawlTimer = null, crawlWave = null;
+let crawlTimer = null, crawlWave = null, crawlClock = null;
 function stopHomeStat() {
-  clearTimeout(crawlTimer); clearInterval(crawlWave);
-  crawlTimer = crawlWave = null;
+  clearTimeout(crawlTimer); clearInterval(crawlWave); clearInterval(crawlClock);
+  crawlTimer = crawlWave = crawlClock = null;
   q.disabled = false; $('#goBtn').disabled = false;
   hstat.hidden = true; hstat.innerHTML = '';
+  if (B.classList.contains('qry')) {  // 取消或出错：水退回首页的水位
+    B.classList.remove('qry');
+    if (mode === 'home') R.style.setProperty('--wl', WLH + 'px');
+  }
 }
-/* 数仓里没有的游戏：后台跑单款查询（采集、清洗）再重新装载数仓，前端每 1.5 秒问一次走到哪 */
-const STEPS = ['01 采集与清洗', '02 装进数仓', '03 估算'];
+/* 数仓里没有的游戏：后台跑单款查询（采集、清洗）再重新装载数仓，前端每 1.5 秒问一次走到哪。
+   进度就是水位：从首页的 61.8% 往上涨，每走完一步涨一截，涨到 38.2% 正好进结果页。
+   每步 [名字, 涨到首页→结果页这段的几成, 用几秒涨过去]；采集约 7 秒，所以第一段涨得慢 */
+const STEPS = [['采集', .6, 9], ['装载', .82, 1.4], ['估算', .92, .8]];
+function riseTo(idx) {
+  const [, f, t] = STEPS[Math.min(idx, STEPS.length - 1)];
+  R.style.setProperty('--qt', t + 's');
+  R.style.setProperty('--wl', Math.round(WLH - (WLH - WL) * f) + 'px');
+}
 function startQuery(appid) {
   if (mode === 'res') goHome();
+  const hit = hits.find(g => String(g.id) === String(appid));
   stopHomeStat();
   list.innerHTML = '';
-  q.value = String(appid);
+  q.value = hit ? hit.n : String(appid);
   q.disabled = true; $('#goBtn').disabled = true;
-  let cancelled = false;
+  let cancelled = false, shown = -1;
+  const t0 = performance.now();
+  hstat.innerHTML = `<div class="hs-hd"><div class="hs-t"><span id="hsStep"></span><span class="hs-s" id="hsSec">0 s</span></div>`
+    + `<button type="button" class="hs-act" id="hsCancel">取消</button></div>`;
+  $('#hsCancel').onclick = () => { cancelled = true; stopHomeStat(); q.focus(); };
   const paint = idx => {
-    const p = Math.min(100, (idx + 1) / STEPS.length * 100);
-    hstat.innerHTML = `<div class="hs-hd"><div class="hs-t"><span class="hs-dot pulse"></span><span>现场采集 · ${esc(appid)}</span></div>`
-      + `<button type="button" class="hs-act" id="hsCancel">取消</button></div>`
-      + `<div class="hs-bar"><div class="hs-fill" style="--p:${p}%"></div></div>`
-      + `<ul class="hs-steps">${STEPS.map((s, i) => `<li class="${i < idx ? 'done' : i === idx ? 'on' : ''}">${s}</li>`).join('')}</ul>`;
-    $('#hsCancel').onclick = () => { cancelled = true; stopHomeStat(); q.focus(); };
+    if (idx === shown) return;
+    shown = idx;
+    $('#hsStep').textContent = STEPS[Math.min(idx, STEPS.length - 1)][0];
+    riseTo(idx);
   };
+  crawlClock = setInterval(() => { $('#hsSec').textContent = Math.floor((performance.now() - t0) / 1000) + ' s'; }, 250);
+  B.classList.add('qry');
   hstat.hidden = false; paint(0); bump(W * .5, 3);
   crawlWave = setInterval(() => bump(W * (.35 + .3 * Math.random()), 2.1), 650);
   const poll = async first => {
