@@ -45,3 +45,10 @@ def done_keys(conn, source):
         "SELECT request_key, status FROM raw_crawl_log WHERE source = ?", (source,)
     )
     return {key for key, status in rows if status in DONE_STATUSES}
+
+
+def forget(conn, source, request_key):
+    """删掉一条结局，下次采集就会重新请求（单款查询要刷新到今天时用）。"""
+    conn.execute(
+        "DELETE FROM raw_crawl_log WHERE source = ? AND request_key = ?", (source, str(request_key))
+    )

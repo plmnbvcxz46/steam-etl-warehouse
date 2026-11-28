@@ -27,7 +27,9 @@ from analysis.model_inputs import build_inputs
 from common.clock import now_utc_str
 from common.log import setup_logging
 from common.paths import DB_PATH, FROZEN_MODEL_PATH
+from crawler import crawl_log
 from crawler.appids import CREATE_QUERY_TABLE_SQL
+from crawler.sources import itad, steamcharts, store_items
 from crawler.sources.itad import crawl_itad_ids, crawl_price_history, load_api_key
 from crawler.sources.review_counts import crawl_review_counts
 from crawler.sources.reviews import crawl_reviews
@@ -47,6 +49,16 @@ def estimate(sample, frozen):
 
     sample 是样本表里这一款的一行（pandas 表，只有一行）。公式和 analysis.calibration 一样，
     只是系数都从冻结文件里取，不再拟合。
+    """
+    parts = estimate_parts(sample, frozen)
+    return parts["units"], parts["low"], parts["high"], parts["divergence"]
+
+
+def estimate_parts(sample, frozen):
+    """和 estimate 一样，另外带上两路信号和 A 的权重，网页的拆解页要用。
+
+    返回 dict：units、low、high、divergence，signal_a、signal_b（ln k，没有 B 时 signal_b 为 None），
+    a_share（A 的权重，没有 B 时为 1），low_ratio、high_ratio（区间的上下倍数）。
     """
     reviews = sample["total_reviews"].iloc[0]
 
@@ -69,13 +81,25 @@ def estimate(sample, frozen):
         ln_k = a_share * signal_a + (1 - a_share) * signal_b
         divergence = abs(signal_a - signal_b)
     else:
+        signal_b = None
+        a_share = 1.0
         ln_k = signal_a
         divergence = None
 
     # 销量 = 评测数 × k；区间 = 估计 × 上下倍数，有 B、没 B 各用各的
     units = reviews * np.exp(ln_k)
     low, high = frozen["interval_ratios"][has_b]
-    return units, units * low, units * high, divergence
+    return {
+        "units": units,
+        "low": units * low,
+        "high": units * high,
+        "divergence": divergence,
+        "signal_a": signal_a,
+        "signal_b": signal_b,
+        "a_share": float(a_share),
+        "low_ratio": float(low),
+        "high_ratio": float(high),
+    }
 
 
 def confidence_label(reviews, divergence):
@@ -119,6 +143,11 @@ def main():
                 "INSERT OR IGNORE INTO raw_query_targets VALUES (?, ?, ?)",
                 (appid, today, now_utc_str()),
             )
+            # 商店信息、价格史、月度在线按 appid 存，全量采集采过就会跳过；
+            # 单款查询要估今天，所以忘掉旧结局重采，新数据整款覆盖旧的（历史样本按截止日截取，不受影响）
+            crawl_log.ensure_table(conn)
+            for source in (store_items.SOURCE, itad.SOURCE_HISTORY, steamcharts.SOURCE):
+                crawl_log.forget(conn, source, appid)
 
         # 2. 采这一款，顺序和总采集一样：商店信息在评测抽样前面，ITAD 先换编号再查价格
         crawl_store_items(conn, [appid])
