@@ -1,12 +1,16 @@
 """数仓装载：SQLite（data/steam.db）-> MySQL（steam_dw）。设计见 docs/DEVELOPMENT.md 第 5 节。
 
 先建表（sql/01_tables.sql），再按外键顺序逐张装载，最后建视图（sql/02_views.sql）。
+--appid 只装一款（网页现场查询用）：各表只读、只删、只写这一款的行，不建视图、不统计行数。
 - 一张表一个事务：写完才提交，出错回滚，这张表保持上一次的样子。每张表在 etl_log 记一行。
 - 重跑不冲掉网页写的数据：dim_game、fact_sales 和 3 张汇总表有就更新、没有就插入，不删行；
-  dim_game_tag 和 3 张明细表没有别的表指向它们，整张删掉重装。
+  dim_game_tag 和 3 张明细表没有别的表指向它们，整张删掉重装（--appid 时只删这一款）。
+- query 样本按 SQLite 对齐：一款只留一个，SQLite 里已经没有的旧样本连同评测、汇总、估算一起删；
+  --appid 时这一款的 query 样本全删了重插，estimate 回到空，网页打开时重算。
 - 对不上外键的行不装，原因和行数记进 etl_log 和日志，不静默丢。
 """
 
+import argparse
 import logging
 import sqlite3
 from collections import Counter
@@ -163,7 +167,21 @@ def dedupe_prices(rows):
 
 # ---------------------------------------------------------------- 各表的装载
 # 每个函数在给定的游标上写一张表，返回 (读了几行, 写了几行, 丢行原因 -> 行数)。
-# ctx 里放前面装好的表的键：appids（dim_game）、samples（fact_sales 的 (appid, 截止日)）。
+# ctx 里放前面装好的表的键：appids（dim_game）、samples（fact_sales 的 (appid, 截止日)）；
+# ctx["appid"] 是 --appid 给的那一款，全量装载时为 None。
+
+
+def only(ctx, sql, params=(), placeholder="?"):
+    """--appid 时给 SQL 加上 appid 条件，返回 (sql, params)。placeholder 是 SQLite 的 ? 或 MySQL 的 %s。"""
+    if ctx["appid"] is None:
+        return sql, params
+    joiner = " AND " if " WHERE " in sql else " WHERE "
+    return f"{sql}{joiner}appid = {placeholder}", (*params, ctx["appid"])
+
+
+def clear(cur, ctx, table):
+    """装之前清空这张表；--appid 时只删这一款。"""
+    cur.execute(*only(ctx, f"DELETE FROM {table}", placeholder="%s"))
 
 SALES_COLUMNS = ["sample_id", "appid", "cutoff_date", "split", "truth_value", "total_reviews", "game_age_years"]
 REVIEW_SUMMARY_COLUMNS = ["sample_id", "positive_rate", "steam_purchase_ratio"]
@@ -189,17 +207,17 @@ REVIEW_COLUMNS = [
 
 
 def load_dim_game(src, cur, ctx):
-    rows = src.execute("SELECT appid, name, release_date FROM cleaned_games").fetchall()
+    rows = src.execute(*only(ctx, "SELECT appid, name, release_date FROM cleaned_games")).fetchall()
     columns = ["appid", "name", "release_date"]
     written = insert_rows(cur, "dim_game", columns, rows, update_all(columns, {"appid"}))
     return len(rows), written, Counter()
 
 
 def load_dim_game_tag(src, cur, ctx):
-    cur.execute("DELETE FROM dim_game_tag")
+    clear(cur, ctx, "dim_game_tag")
     dropped = Counter()
     tag_rows, read = [], 0
-    for appid, tags in src.execute("SELECT appid, tags FROM cleaned_games"):
+    for appid, tags in src.execute(*only(ctx, "SELECT appid, tags FROM cleaned_games")):
         rows, duplicates = split_tags(appid, tags)
         read += len(rows) + duplicates
         dropped["去掉首尾空格后和前面的标签重名"] += duplicates
@@ -208,8 +226,33 @@ def load_dim_game_tag(src, cur, ctx):
     return read, written, dropped
 
 
+# 挂在样本下面、要跟着旧 query 样本一起删的表（fact_review 按 appid 和截止日另删）
+SAMPLE_CHILDREN = ["fact_review_summary", "fact_language_summary", "fact_price_summary", "fact_estimate"]
+
+
+def stale_queries(mysql_ids, sqlite_ids, single_appid):
+    """要删的 query 样本：--appid 时这一款的全删（重插后 estimate 回到空）；全量时删 SQLite 里已经没有的。"""
+    return set(mysql_ids) if single_appid else set(mysql_ids) - set(sqlite_ids)
+
+
+def drop_stale_queries(cur, ctx, sqlite_ids):
+    """按外键顺序删掉被覆盖的 query 样本：先评测、汇总、估算，再中心表。返回删了几个样本。"""
+    sql, params = only(ctx, "SELECT sample_id, appid, cutoff_date FROM fact_sales WHERE split = 'query'", placeholder="%s")
+    cur.execute(sql, params)
+    in_mysql = {sample_id: (appid, cutoff) for sample_id, appid, cutoff in cur.fetchall()}
+    stale = stale_queries(in_mysql, sqlite_ids, ctx["appid"] is not None)
+    for sample_id in sorted(stale):
+        cur.execute("DELETE FROM fact_review WHERE appid = %s AND cutoff_date = %s", in_mysql[sample_id])
+        for table in SAMPLE_CHILDREN:
+            cur.execute(f"DELETE FROM {table} WHERE sample_id = %s", (sample_id,))
+        cur.execute("DELETE FROM fact_sales WHERE sample_id = %s", (sample_id,))
+        logger.info("删掉被覆盖的 query 样本 %s（连同评测、汇总、估算）", sample_id)
+    return len(stale)
+
+
 def load_fact_sales(src, cur, ctx):
-    rows = src.execute(f"SELECT {', '.join(SALES_COLUMNS)} FROM cleaned_samples").fetchall()
+    rows = src.execute(*only(ctx, f"SELECT {', '.join(SALES_COLUMNS)} FROM cleaned_samples")).fetchall()
+    drop_stale_queries(cur, ctx, {row[0] for row in rows if row[3] == "query"})
     dropped = Counter()
     # estimate 是网页写的，不在列里，所以不会被动；SQLite 里真值为空时保留 MySQL 里已有的真值
     on_duplicate = update_all(SALES_COLUMNS, {"sample_id", "truth_value"})
@@ -223,7 +266,7 @@ def load_summary(table, columns, select_sql, to_rows=None):
     """汇总表一行挂在一个样本下，样本没装进 fact_sales 的不装。"""
 
     def load(src, cur, ctx):
-        rows = src.execute(select_sql).fetchall()
+        rows = src.execute(*only(ctx, select_sql)).fetchall()
         if to_rows:
             rows = [out for row in rows for out in to_rows(row)]
         dropped = Counter()
@@ -253,11 +296,9 @@ load_price_summary = load_summary(
 
 
 def load_price_history(src, cur, ctx):
-    cur.execute("DELETE FROM fact_price_history")
-    rows = src.execute(
-        "SELECT appid, started_at, ended_at, regular, price, cut FROM cleaned_prices"
-        " ORDER BY appid, started_at, regular DESC, price DESC"
-    ).fetchall()
+    clear(cur, ctx, "fact_price_history")
+    sql, params = only(ctx, "SELECT appid, started_at, ended_at, regular, price, cut FROM cleaned_prices")
+    rows = src.execute(sql + " ORDER BY appid, started_at, regular DESC, price DESC", params).fetchall()
     dropped = Counter()
     known = list(keep_known(rows, ctx["appids"], dropped))
     deduped, duplicates = dedupe_prices(known)
@@ -267,8 +308,8 @@ def load_price_history(src, cur, ctx):
 
 
 def load_players_monthly(src, cur, ctx):
-    cur.execute("DELETE FROM fact_players_monthly")
-    rows = src.execute(f"SELECT {', '.join(PLAYERS_COLUMNS)} FROM cleaned_charts_monthly").fetchall()
+    clear(cur, ctx, "fact_players_monthly")
+    rows = src.execute(*only(ctx, f"SELECT {', '.join(PLAYERS_COLUMNS)} FROM cleaned_charts_monthly")).fetchall()
     dropped = Counter()
     written = insert_rows(cur, "fact_players_monthly", PLAYERS_COLUMNS, keep_known(rows, ctx["appids"], dropped))
     return len(rows), written, dropped
@@ -276,11 +317,14 @@ def load_players_monthly(src, cur, ctx):
 
 def load_review(src, cur, ctx):
     """173 万行，边读边写，不整张读进内存。只装样本里那些游戏在那个截止日抽到的评测。"""
-    cur.execute("DELETE FROM fact_review")
-    read = src.execute("SELECT COUNT(*) FROM raw_reviews").fetchone()[0]
+    clear(cur, ctx, "fact_review")
+    read = src.execute(*only(ctx, "SELECT COUNT(*) FROM raw_reviews")).fetchone()[0]
     rows = src.execute(
-        "SELECT appid, cutoff_date, review_id, window, created_at, playtime_at_review_min, playtime_forever_min"
-        " FROM raw_reviews"
+        *only(
+            ctx,
+            "SELECT appid, cutoff_date, review_id, window, created_at, playtime_at_review_min, playtime_forever_min"
+            " FROM raw_reviews",
+        )
     )
     in_samples = (row for row in rows if (row[0], row[1]) in ctx["samples"])
     written = insert_rows(cur, "fact_review", REVIEW_COLUMNS, in_samples)
@@ -337,9 +381,9 @@ def load_table(src, my, table, loader, ctx):
                 f"（{message}）" if message else "")
 
 
-def fetch_column_set(my, sql):
+def fetch_column_set(my, sql, params=()):
     with my.cursor() as cur:
-        cur.execute(sql)
+        cur.execute(sql, params)
         return {row[0] if len(row) == 1 else tuple(row) for row in cur.fetchall()}
 
 
@@ -356,23 +400,31 @@ def report_counts(my):
     logger.info("11 张表合计 %d 行", total)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="数仓装载：SQLite -> MySQL")
+    parser.add_argument("--appid", type=int, help="只装这一款（网页现场查询用），不建视图、不统计行数")
+    args = parser.parse_args(argv)
+
     src = sqlite3.connect(DB_PATH)
     my = connect_mysql()
     try:
         run_sql_file(my, "01_tables.sql")
-        ctx = {}
+        ctx = {"appid": args.appid}
+
+        def keys(sql):
+            return fetch_column_set(my, *only(ctx, sql, placeholder="%s"))
+
         for table, loader in TABLES:
             load_table(src, my, table, loader, ctx)
             if table == "dim_game":
-                ctx["appids"] = fetch_column_set(my, "SELECT appid FROM dim_game")
+                ctx["appids"] = keys("SELECT appid FROM dim_game")
             if table == "fact_sales":
-                ctx["sample_ids"] = fetch_column_set(my, "SELECT sample_id FROM fact_sales")
+                ctx["sample_ids"] = keys("SELECT sample_id FROM fact_sales")
                 # 日期转成和 SQLite 一样的 "2018-07-01"，评测才对得上
-                pairs = fetch_column_set(my, "SELECT appid, cutoff_date FROM fact_sales")
-                ctx["samples"] = {(appid, cutoff.isoformat()) for appid, cutoff in pairs}
-        run_sql_file(my, "02_views.sql")
-        report_counts(my)
+                ctx["samples"] = {(appid, cutoff.isoformat()) for appid, cutoff in keys("SELECT appid, cutoff_date FROM fact_sales")}
+        if args.appid is None:
+            run_sql_file(my, "02_views.sql")
+            report_counts(my)
     finally:
         my.close()
         src.close()

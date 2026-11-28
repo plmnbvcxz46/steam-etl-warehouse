@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from common.log import setup_logging
 from common.paths import DB_PATH
+from pipeline.scope import appid_condition, rewrite_table
 
 logger = logging.getLogger(__name__)
 
@@ -67,13 +68,14 @@ def clean_tags(tag_names):
     return "|".join(kept)
 
 
-def load_first_review_ts(conn):
+def load_first_review_ts(conn, appid=None):
     """每款游戏抽到的最早一条评测的时刻，返回 {appid: Unix 秒}。
 
     created_at 是 UTC 的 "2014-05-29 07:34:46"，格式固定，按字符串比大小就是按时间比，
     所以直接在 SQL 里取 MIN，再换成时间戳，好和商店的两个时刻比较。
     """
-    rows = conn.execute("SELECT appid, MIN(created_at) FROM raw_reviews GROUP BY appid")
+    where, params = appid_condition(appid)
+    rows = conn.execute(f"SELECT appid, MIN(created_at) FROM raw_reviews{where} GROUP BY appid", params)
     first_review_ts = {}
     for appid, created_at in rows:
         moment = datetime.strptime(created_at, "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
@@ -101,16 +103,18 @@ def pick_release(release_ts, original_release_ts, first_review_ts):
     return min(candidates, key=lambda candidate: candidate[0])
 
 
-def load_tag_names(conn):
+def load_tag_names(conn, appid=None):
     """读出每款游戏的标签名，返回 {appid: [标签名, ...]}，每款内部按权重从高到低。"""
     # 权重相同时按 position 排，position 是接口返回时的先后，保证每次结果一样
+    where, params = appid_condition(appid, "t.appid")
     rows = conn.execute(
-        """
+        f"""
         SELECT t.appid, n.name
         FROM raw_store_tags AS t
-        JOIN raw_tag_names AS n ON n.tagid = t.tagid
+        JOIN raw_tag_names AS n ON n.tagid = t.tagid{where}
         ORDER BY t.appid, t.weight DESC, t.position ASC
-        """
+        """,
+        params,
     )
     tags_by_appid = {}
     for appid, name in rows:
@@ -119,17 +123,19 @@ def load_tag_names(conn):
     return tags_by_appid
 
 
-def build_cleaned_games(conn):
-    """读四张 raw 表，重建 cleaned_games。
+def build_cleaned_games(conn, appid=None):
+    """读四张 raw 表，重建 cleaned_games；给了 appid 只重算这一款。
 
     不是游戏的、三个时刻都没有的不写入；后者每款记一行 warning，最后打印汇总。
     """
+    where, params = appid_condition(appid)
     raw_rows = conn.execute(
         "SELECT appid, name, app_type, release_ts, original_release_ts"
-        " FROM raw_store_items ORDER BY appid"
+        f" FROM raw_store_items{where} ORDER BY appid",
+        params,
     ).fetchall()
-    tags_by_appid = load_tag_names(conn)
-    first_review_by_appid = load_first_review_ts(conn)
+    tags_by_appid = load_tag_names(conn, appid)
+    first_review_by_appid = load_first_review_ts(conn, appid)
 
     cleaned_rows = []
     not_game_count = 0
@@ -141,27 +147,27 @@ def build_cleaned_games(conn):
         RELEASE_DATE_SOURCE_REVIEW: 0,
     }
 
-    for appid, name, app_type, release_ts, original_release_ts in raw_rows:
+    for game_id, name, app_type, release_ts, original_release_ts in raw_rows:
         if app_type != APP_TYPE_GAME:
-            logger.info("appid=%d 不是游戏（app_type=%d），不写入", appid, app_type)
+            logger.info("appid=%d 不是游戏（app_type=%d），不写入", game_id, app_type)
             not_game_count += 1
             continue
 
         # 没抽到评测的游戏不在字典里，get 取不到就是 None
-        first_review_ts = first_review_by_appid.get(appid)
+        first_review_ts = first_review_by_appid.get(game_id)
         chosen_ts, source = pick_release(release_ts, original_release_ts, first_review_ts)
         if chosen_ts is None:
-            logger.warning("appid=%d 没有上架时刻也没有评测，不写入", appid)
+            logger.warning("appid=%d 没有上架时刻也没有评测，不写入", game_id)
             no_release_count += 1
             continue
         source_counts[source] += 1
 
         # 少数游戏一个标签都没有，get 取不到时给空列表，tags 就是空字符串
-        tag_names = tags_by_appid.get(appid, [])
+        tag_names = tags_by_appid.get(game_id, [])
 
         cleaned_rows.append(
             {
-                "appid": appid,
+                "appid": game_id,
                 "name": name,
                 "release_date": release_ts_to_date(chosen_ts),
                 "release_date_source": source,
@@ -169,14 +175,7 @@ def build_cleaned_games(conn):
             }
         )
 
-    # 删旧表、建新表、写入放在同一个事务里：中途出错就整体撤销，旧表原样还在。
-    # 要手动写 BEGIN，因为 sqlite3 模块只在 INSERT 这类语句前才自动开事务，
-    # DROP 和 CREATE 不在其列
-    with conn:
-        conn.execute("BEGIN")
-        conn.execute("DROP TABLE IF EXISTS cleaned_games")
-        conn.execute(CREATE_TABLE_SQL)
-        conn.executemany(INSERT_SQL, cleaned_rows)
+    rewrite_table(conn, "cleaned_games", CREATE_TABLE_SQL, INSERT_SQL, cleaned_rows, appid)
 
     logger.info(
         "raw_store_items 共 %d 行：写入 %d，不是游戏 %d，没有上架日 %d",
@@ -188,13 +187,13 @@ def build_cleaned_games(conn):
     logger.info("上架日的出处：%s", source_counts)
 
 
-def main():
+def main(appid=None):
     """命令行入口：python -m pipeline.games"""
     setup_logging("games.log")
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        build_cleaned_games(conn)
+        build_cleaned_games(conn, appid)
     finally:
         # 不管中途有没有出错，都把数据库连接关掉
         conn.close()

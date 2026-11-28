@@ -1,20 +1,22 @@
 """单款查询：python -m query <appid> [--workers 路数]
 
 估一款游戏到今天为止卖了多少份，给出估计值、80% 预测区间和置信标签。四步：
-1. 记下要查谁：raw_query_targets 加一行（这款, 今天）；
-2. 现场采这一款：调总采集用的同一批函数，名单只有这一款、截止日是今天；
-3. 重跑清洗：样本表里多出这一款的 query 行，特征和训练、校准走同一段代码；
+1. 记下要查谁：一款游戏只留一个 query 样本，先清掉这款旧的 query 数据，再在 raw_query_targets 记一行（这款, 今天）；
+2. 现场采这一款：调总采集用的同一批函数，名单只有这一款、截止日是今天，几路数据源同时采；
+3. 重跑清洗，只重算这一款（pipeline --appid）：样本表里多出这一款的 query 行，特征和训练、校准走同一段代码；
 4. 读这一行和冻结的模型（analysis.calibration 存的），套公式。
 
 要先跑过 python -m analysis.calibration，冻结文件才存在。
-已经采过的这一款的商店信息、价格历史、在线人数会被跳过（按游戏采的只采一次），
-用的是当时采到的数据；评测按截止日采，每天查都会重采。
+商店信息、价格历史、在线人数按游戏存，查询时都重采，整款覆盖旧的；
+评测数和评测抽样按截止日存，旧的 query 日期那份在第 1 步清掉，同一天再查也重采。
 """
 
 import argparse
+import logging
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import joblib
@@ -27,13 +29,17 @@ from analysis.model_inputs import build_inputs
 from common.clock import now_utc_str
 from common.log import setup_logging
 from common.paths import DB_PATH, FROZEN_MODEL_PATH
+from crawler import crawl_log
 from crawler.appids import CREATE_QUERY_TABLE_SQL
+from crawler.sources import itad, review_counts, reviews, steamcharts, store_items
 from crawler.sources.itad import crawl_itad_ids, crawl_price_history, load_api_key
 from crawler.sources.review_counts import crawl_review_counts
 from crawler.sources.reviews import crawl_reviews
 from crawler.sources.steamcharts import crawl_steamcharts
 from crawler.sources.store_items import crawl_store_items, crawl_tag_names
 from pipeline.samples.build import SPLIT_QUERY, make_sample_id
+
+logger = logging.getLogger(__name__)
 
 # 置信标签的两个阈值（DEVELOPMENT 4.4）：两路分歧 D 的上限（e^0.5 ≈ 1.65 倍）、评测数
 DIVERGENCE_LIMIT = 0.5
@@ -47,6 +53,16 @@ def estimate(sample, frozen):
 
     sample 是样本表里这一款的一行（pandas 表，只有一行）。公式和 analysis.calibration 一样，
     只是系数都从冻结文件里取，不再拟合。
+    """
+    parts = estimate_parts(sample, frozen)
+    return parts["units"], parts["low"], parts["high"], parts["divergence"]
+
+
+def estimate_parts(sample, frozen):
+    """和 estimate 一样，另外带上两路信号和 A 的权重，网页的拆解页要用。
+
+    返回 dict：units、low、high、divergence，signal_a、signal_b（ln k，没有 B 时 signal_b 为 None），
+    a_share（A 的权重，没有 B 时为 1），low_ratio、high_ratio（区间的上下倍数）。
     """
     reviews = sample["total_reviews"].iloc[0]
 
@@ -69,13 +85,25 @@ def estimate(sample, frozen):
         ln_k = a_share * signal_a + (1 - a_share) * signal_b
         divergence = abs(signal_a - signal_b)
     else:
+        signal_b = None
+        a_share = 1.0
         ln_k = signal_a
         divergence = None
 
     # 销量 = 评测数 × k；区间 = 估计 × 上下倍数，有 B、没 B 各用各的
     units = reviews * np.exp(ln_k)
     low, high = frozen["interval_ratios"][has_b]
-    return units, units * low, units * high, divergence
+    return {
+        "units": units,
+        "low": units * low,
+        "high": units * high,
+        "divergence": divergence,
+        "signal_a": signal_a,
+        "signal_b": signal_b,
+        "a_share": float(a_share),
+        "low_ratio": float(low),
+        "high_ratio": float(high),
+    }
 
 
 def confidence_label(reviews, divergence):
@@ -96,6 +124,90 @@ def confidence_label(reviews, divergence):
     return "低（外推：没有在线人数数据，评测也少）"
 
 
+# 按截止日存的采集结果：评测数和评测抽样。查询的旧日期在这几张表里的行要清掉
+BY_CUTOFF_TABLES = ["raw_review_counts", "raw_review_windows", "raw_reviews"]
+BY_CUTOFF_SOURCES = [review_counts.SOURCE, reviews.SOURCE]
+
+
+def forget_old_query(conn, appid):
+    """清掉这款游戏以前查询留下的数据，让这次查询覆盖它。不提交，调用者统一提交。
+
+    清 raw_query_targets 里这款的全部行，和这些日期下按截止日存的评测数、评测抽样及采集记录
+    （request_key 都是 "appid|截止日|…"）。某个日期正好也是这款 train / calib 样本的截止日时，
+    那天的评测是它们的，不清。返回清掉了哪些日期。
+    """
+    tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "raw_query_targets" not in tables:
+        return []
+    dates = [d for (d,) in conn.execute("SELECT cutoff_date FROM raw_query_targets WHERE appid = ?", (appid,))]
+    keep = set()
+    if "cleaned_samples" in tables:
+        keep = {
+            d
+            for (d,) in conn.execute(
+                "SELECT cutoff_date FROM cleaned_samples WHERE appid = ? AND split != ?", (appid, SPLIT_QUERY)
+            )
+        }
+    cleared = sorted(d for d in dates if d not in keep)
+    for d in cleared:
+        for table in BY_CUTOFF_TABLES:
+            if table in tables:
+                conn.execute(f"DELETE FROM {table} WHERE appid = ? AND cutoff_date = ?", (appid, d))
+        if "raw_crawl_log" in tables:
+            for source in BY_CUTOFF_SOURCES:
+                conn.execute(
+                    "DELETE FROM raw_crawl_log WHERE source = ? AND request_key LIKE ?", (source, f"{appid}|{d}|%")
+                )
+    conn.execute("DELETE FROM raw_query_targets WHERE appid = ?", (appid,))
+    return cleared
+
+
+# 等别的线程写完的最长秒数。各路的写入都是很短的事务，正常等不到这么久
+SQLITE_BUSY_TIMEOUT = 60
+
+
+def crawl_in_parallel(appid, today, api_key, workers):
+    """几路数据源同时采这一款。每路一个线程、各开一个 SQLite 连接（连接不能跨线程用）。
+
+    只有两处有先后，放在同一路里按顺序跑：评测抽样要用商店信息里的上架时刻，
+    价格历史要先换到 ITAD 编号。限速按网站算、所有线程一起排队（crawler/http.py），并行不会超速。
+    某一路出错就把异常抛出来，查询失败、不估算。
+    """
+
+    def run(*steps):
+        def lane():
+            conn = sqlite3.connect(DB_PATH, timeout=SQLITE_BUSY_TIMEOUT)
+            try:
+                for step in steps:
+                    step(conn)
+            finally:
+                conn.close()
+
+        return lane
+
+    lanes = {
+        "商店信息、评测抽样": run(
+            lambda conn: crawl_store_items(conn, [appid]),
+            lambda conn: crawl_reviews(conn, [appid], today, workers),
+        ),
+        "标签名单": run(crawl_tag_names),
+        "ITAD 编号、价格历史": run(
+            lambda conn: crawl_itad_ids(conn, [appid], api_key),
+            lambda conn: crawl_price_history(conn, [appid], api_key),
+        ),
+        "月度在线": run(lambda conn: crawl_steamcharts(conn, [appid], workers)),
+        "评测数": run(lambda conn: crawl_review_counts(conn, [appid], today, workers)),
+    }
+    with ThreadPoolExecutor(max_workers=len(lanes)) as pool:
+        futures = {name: pool.submit(lane) for name, lane in lanes.items()}
+        for name, future in futures.items():
+            try:
+                future.result()
+            except Exception:
+                logger.exception("采集 %s 出错", name)
+                raise
+
+
 def main():
     parser = argparse.ArgumentParser(description="估一款游戏到今天为止的销量")
     parser.add_argument("appid", type=int, help="Steam 上的游戏编号")
@@ -112,27 +224,25 @@ def main():
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        # 1. 记下要查谁。同一款同一天查第二次，主键相同，忽略即可
+        # 1. 记下要查谁：先清掉这款旧的 query 数据（同一天查过的也清），只留这一次
         with conn:
             conn.execute(CREATE_QUERY_TABLE_SQL)
-            conn.execute(
-                "INSERT OR IGNORE INTO raw_query_targets VALUES (?, ?, ?)",
-                (appid, today, now_utc_str()),
-            )
+            forget_old_query(conn, appid)
+            conn.execute("INSERT INTO raw_query_targets VALUES (?, ?, ?)", (appid, today, now_utc_str()))
+            # 商店信息、价格史、月度在线按 appid 存，全量采集采过就会跳过；
+            # 单款查询要估今天，所以忘掉旧结局重采，新数据整款覆盖旧的（历史样本按截止日截取，不受影响）
+            crawl_log.ensure_table(conn)
+            for source in (store_items.SOURCE, itad.SOURCE_HISTORY, steamcharts.SOURCE):
+                crawl_log.forget(conn, source, appid)
 
-        # 2. 采这一款，顺序和总采集一样：商店信息在评测抽样前面，ITAD 先换编号再查价格
-        crawl_store_items(conn, [appid])
-        crawl_tag_names(conn)
-        crawl_itad_ids(conn, [appid], api_key)
-        crawl_price_history(conn, [appid], api_key)
-        crawl_steamcharts(conn, [appid], args.workers)
-        crawl_review_counts(conn, [appid], today, args.workers)
-        crawl_reviews(conn, [appid], today, args.workers)
     finally:
         conn.close()
 
-    # 3. 重跑清洗：用另一个进程跑总入口，和手动敲 python -m pipeline 完全一样
-    subprocess.run([sys.executable, "-m", "pipeline"], check=True)
+    # 2. 采这一款：几路数据源同时采，见 crawl_in_parallel
+    crawl_in_parallel(appid, today, api_key, args.workers)
+
+    # 3. 重跑清洗，只重算这一款：用另一个进程跑总入口，和手动敲 python -m pipeline --appid 完全一样
+    subprocess.run([sys.executable, "-m", "pipeline", "--appid", str(appid)], check=True)
 
     # 4. 读这一款的样本行
     conn = sqlite3.connect(DB_PATH)

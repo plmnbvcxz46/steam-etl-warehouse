@@ -6,21 +6,24 @@
 - 加哪些月：从第一条记录加到截止日所在月的前一个月，每个月都按整月算。
 """
 
+from pipeline.scope import appid_condition
+
 # 第一条记录最多比上架月晚几个月。试算里晚 1 个月的 112 款不比别的差，晚 2 个月以上的只有 2 款
 MAX_LATE_MONTHS = 1
 
 
-def load_monthly_hours(conn):
+def load_monthly_hours(conn, appid=None):
     """读出全部游戏的每月玩家小时。
 
     返回 {appid: [(month, player_hours), ...]}，每款按月份从早到晚排好。
     """
+    where, params = appid_condition(appid)
     rows = conn.execute(
-        "SELECT appid, month, player_hours FROM cleaned_charts_monthly ORDER BY appid, month"
+        f"SELECT appid, month, player_hours FROM cleaned_charts_monthly{where} ORDER BY appid, month", params
     ).fetchall()
     grouped = {}
-    for appid, month, player_hours in rows:
-        grouped.setdefault(appid, []).append((month, player_hours))
+    for game_id, month, player_hours in rows:
+        grouped.setdefault(game_id, []).append((month, player_hours))
     return grouped
 
 

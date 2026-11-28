@@ -119,15 +119,17 @@ CREATE TABLE IF NOT EXISTS fact_estimate (
 );
 
 CREATE TABLE IF NOT EXISTS fact_feedback (
-    feedback_id   INT UNSIGNED                       NOT NULL AUTO_INCREMENT,
-    sample_id     VARCHAR(40)                        NOT NULL,
-    submitted_at  DATETIME                           NOT NULL,
-    verdict       ENUM ('偏高', '偏低', '差不多')      NOT NULL,
-    claimed_value BIGINT UNSIGNED,  -- 用户给的真值，可空
-    source_note   VARCHAR(500),
-    status        ENUM ('待核实', '采纳', '驳回')      NOT NULL DEFAULT '待核实',
+    feedback_id    INT UNSIGNED                       NOT NULL AUTO_INCREMENT,
+    appid          INT UNSIGNED                       NOT NULL,  -- 挂在游戏上：覆盖 query 样本不动反馈
+    submitted_at   DATETIME                           NOT NULL,
+    report_date    DATE                               NOT NULL,  -- 截至哪天：真值的公布日期，没给就是展示的样本截止日
+    estimate_shown BIGINT UNSIGNED,                              -- 当时展示的估算值，评价相对它
+    verdict        ENUM ('偏高', '偏低', '差不多')      NOT NULL,
+    claimed_value  BIGINT UNSIGNED,                              -- 用户给的真值，可空
+    source_note    VARCHAR(500),
+    status         ENUM ('待核实', '采纳', '驳回')      NOT NULL DEFAULT '待核实',
     PRIMARY KEY (feedback_id),
-    FOREIGN KEY (sample_id) REFERENCES fact_sales (sample_id)
+    FOREIGN KEY (appid) REFERENCES dim_game (appid)
 );
 
 -- 运维 ------------------------------------------------------------

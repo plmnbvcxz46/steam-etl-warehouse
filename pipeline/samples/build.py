@@ -28,6 +28,7 @@ import sqlite3
 from common.log import setup_logging
 from common.paths import DB_PATH
 from pipeline.review_counts import LANGUAGES
+from pipeline.scope import appid_condition, rewrite_table
 from pipeline.samples.charts_features import charts_features, load_monthly_hours
 from pipeline.samples.playtime_features import load_playtime_inputs, playtime_features
 from pipeline.samples.price_features import (
@@ -130,7 +131,7 @@ def make_sample_id(split, appid, cutoff_date):
 LANGUAGE_COLUMNS = ", ".join("r.reviews_" + language for language in LANGUAGES)
 
 
-def select_train(conn):
+def select_train(conn, appid=None):
     """选出训练集的（游戏, 截止日）和答案，四个条件同时满足才要：
 
     1. Ars 表里有（有玩家数，才有答案）
@@ -142,6 +143,7 @@ def select_train(conn):
     # JOIN 要求三张表里都找得到这款游戏，条件 1、2、4 就靠它完成；只有 3 要写 WHERE。
     # 条件 3 现在其实删不掉任何游戏：上架日含“抽到的最早评测”，有评测就一定早于截止日。
     # 留着它是保险，上架日的规则以后变了也不会放进还没开卖的游戏
+    where, params = appid_condition(appid, "a.appid", "AND")
     return conn.execute(
         f"""
         SELECT a.appid, r.cutoff_date, a.players, r.total_reviews, r.positive_reviews,
@@ -149,19 +151,20 @@ def select_train(conn):
         FROM raw_ars_players_2018 a
         JOIN cleaned_games g ON g.appid = a.appid
         JOIN cleaned_review_counts r ON r.appid = a.appid AND r.cutoff_date = ?
-        WHERE g.release_date < r.cutoff_date
+        WHERE g.release_date < r.cutoff_date{where}
         ORDER BY a.appid
         """,
-        (TRAIN_CUTOFF,),
+        (TRAIN_CUTOFF, *params),
     ).fetchall()
 
 
-def select_calib(conn):
+def select_calib(conn, appid=None):
     """选出校准集的（游戏, 截止日）和答案。条件和训练集一样，只是从销量真值表出发，
     截止日是每条真值的公布日期。
 
     同一款游戏有几条真值时各写一行，这里不挑：每款用哪一条是校准时的取舍，放在校准的代码里。
     """
+    where, params = appid_condition(appid, "t.appid", "AND")
     rows = conn.execute(
         f"""
         SELECT t.appid, t.report_date, t.units_sold, r.total_reviews, r.positive_reviews,
@@ -169,33 +172,36 @@ def select_calib(conn):
         FROM cleaned_sales_truth t
         JOIN cleaned_games g ON g.appid = t.appid
         JOIN cleaned_review_counts r ON r.appid = t.appid AND r.cutoff_date = t.report_date
-        WHERE g.release_date < t.report_date
+        WHERE g.release_date < t.report_date{where}
         ORDER BY t.appid, t.report_date
-        """
+        """,
+        params,
     ).fetchall()
 
     # 没进校准集的真值都记进日志，不悄悄丢
     kept = {(row[0], row[1]) for row in rows}
-    for appid, report_date, title in conn.execute(
-        "SELECT appid, report_date, title FROM cleaned_sales_truth ORDER BY appid, report_date"
+    where, params = appid_condition(appid)
+    for game_id, report_date, title in conn.execute(
+        f"SELECT appid, report_date, title FROM cleaned_sales_truth{where} ORDER BY appid, report_date", params
     ):
-        if (appid, report_date) not in kept:
+        if (game_id, report_date) not in kept:
             logger.info(
                 "真值 appid=%d %s（%s）没进校准集：不是游戏、截止日评测数为 0，或截止日前未上架",
-                appid,
+                game_id,
                 report_date,
                 title,
             )
     return rows
 
 
-def select_query(conn):
+def select_query(conn, appid=None):
     """选出查询过的（游戏, 截止日）。条件和训练集、校准集一样，只是从 raw_query_targets 出发，
     截止日是查询那天；没有答案，第三列给 NULL。
 
     查询入口会先记一行再采集，所以这里总能对上；对不上的（不是游戏、评测为 0）不进样本表，
     查询入口找不到这一行就会报错说明原因。
     """
+    where, params = appid_condition(appid, "q.appid", "AND")
     return conn.execute(
         f"""
         SELECT q.appid, q.cutoff_date, NULL, r.total_reviews, r.positive_reviews,
@@ -203,29 +209,32 @@ def select_query(conn):
         FROM raw_query_targets q
         JOIN cleaned_games g ON g.appid = q.appid
         JOIN cleaned_review_counts r ON r.appid = q.appid AND r.cutoff_date = q.cutoff_date
-        WHERE g.release_date < q.cutoff_date
+        WHERE g.release_date < q.cutoff_date{where}
         ORDER BY q.appid, q.cutoff_date
-        """
+        """,
+        params,
     ).fetchall()
 
 
-def build_samples(conn):
-    """重建 cleaned_samples：删旧表、建新表、写入，放在同一个事务里。"""
+def build_samples(conn, appid=None):
+    """重建 cleaned_samples：删旧表、建新表、写入，放在同一个事务里。
+    给了 appid 只重算这一款的样本（训练、校准、查询都算），只删这一款的行再写。
+    """
     # 算特征要用的数据一次读完，训练和校准共用
-    window_totals, playtimes = load_playtime_inputs(conn)
-    price_segments = load_price_segments(conn)
-    monthly_hours = load_monthly_hours(conn)
+    window_totals, playtimes = load_playtime_inputs(conn, appid)
+    price_segments = load_price_segments(conn, appid)
+    monthly_hours = load_monthly_hours(conn, appid)
 
     rows = []
     counts = {}
     for split, selected in [
-        (SPLIT_TRAIN, select_train(conn)),
-        (SPLIT_CALIB, select_calib(conn)),
-        (SPLIT_QUERY, select_query(conn)),
+        (SPLIT_TRAIN, select_train(conn, appid)),
+        (SPLIT_CALIB, select_calib(conn, appid)),
+        (SPLIT_QUERY, select_query(conn, appid)),
     ]:
         counts[split] = len(selected)
         for selected_row in selected:
-            appid, cutoff_date, truth_value = selected_row[:3]
+            game_id, cutoff_date, truth_value = selected_row[:3]
             total_reviews, positive_reviews, steam_purchase_reviews = selected_row[3:6]
             release_date, tags = selected_row[6:8]
             # 前 8 个之后就是 13 种语言的条数，和 LANGUAGES 一一配对
@@ -233,8 +242,8 @@ def build_samples(conn):
 
             # 下面每类特征都用这个样本自己的截止日，训练和校准走的是同一段代码
             row = {
-                "sample_id": make_sample_id(split, appid, cutoff_date),
-                "appid": appid,
+                "sample_id": make_sample_id(split, game_id, cutoff_date),
+                "appid": game_id,
                 "cutoff_date": cutoff_date,
                 "split": split,
                 "truth_value": truth_value,
@@ -249,26 +258,20 @@ def build_samples(conn):
                 )
             )
             # 评测抽样按（游戏, 截止日）取自己那一组；一条有时长的评测都没抽到的给空的
-            key = (appid, cutoff_date)
+            key = (game_id, cutoff_date)
             row.update(
                 playtime_features(window_totals.get(key, {}), playtimes.get(key, []))
             )
             row.update(store_features(cutoff_date, release_date, tags))
             # 没有价格历史的游戏给空列表，五列都会是空
-            row.update(price_features(price_segments.get(appid, []), cutoff_date, appid))
+            row.update(price_features(price_segments.get(game_id, []), cutoff_date, game_id))
             # SteamCharts 没收录的游戏给空列表，总小时为空
             row.update(
-                charts_features(monthly_hours.get(appid, []), release_date, cutoff_date)
+                charts_features(monthly_hours.get(game_id, []), release_date, cutoff_date)
             )
             rows.append(row)
 
-    # 中途出错就整体撤销，旧表原样还在。要手动写 BEGIN，
-    # 因为 sqlite3 模块只在 INSERT 这类语句前才自动开事务
-    with conn:
-        conn.execute("BEGIN")
-        conn.execute("DROP TABLE IF EXISTS cleaned_samples")
-        conn.execute(CREATE_TABLE_SQL)
-        conn.executemany(INSERT_SQL, rows)
+    rewrite_table(conn, "cleaned_samples", CREATE_TABLE_SQL, INSERT_SQL, rows, appid)
 
     logger.info(
         "cleaned_samples 写入训练集 %d 行（截止日 %s），校准集 %d 行，查询 %d 行",
@@ -279,13 +282,13 @@ def build_samples(conn):
     )
 
 
-def main():
+def main(appid=None):
     """命令行入口：python -m pipeline.samples（经由 __main__.py）"""
     setup_logging("cleaned_samples.log")
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        build_samples(conn)
+        build_samples(conn, appid)
     finally:
         conn.close()
 

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>水线</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<div id="probe"></div>
+
+<div id="sea" aria-hidden="true">
+  <div id="water"><svg id="surf" preserveAspectRatio="none"><path class="f"/></svg></div>
+</div>
+<svg id="surfLine" preserveAspectRatio="none" aria-hidden="true"><path class="s"/></svg>
+
+<section id="home">
+  <form id="search" role="search" autocomplete="off">
+    <div class="field">
+      <label for="q" class="vh">游戏名或 appid</label>
+      <input id="q" type="search" placeholder="游戏名 / appid" spellcheck="false" enterkeyhint="search">
+      <button class="go" id="goBtn" type="submit" aria-label="搜索">
+        <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5.5 5.5"/></svg>
+      </button>
+    </div>
+    <ul id="list" aria-label="候选"></ul>
+    <div id="hstat" role="status" aria-live="polite" hidden></div>
+  </form>
+</section>
+
+<section id="mkt" aria-label="市场看板" inert>
+  <div class="mk-in">
+    <div class="mk-hd">市场<span>FineBI · 7</span></div>
+    <div class="mk-grid">
+      <figure><figcaption>01</figcaption><img src="{{ url_for('static', filename='bi/finebi-1-sales-tier.png') }}" alt="销量分档" loading="lazy" draggable="false"></figure>
+      <figure><figcaption>02</figcaption><img src="{{ url_for('static', filename='bi/finebi-2-price.png') }}" alt="价格档" loading="lazy" draggable="false"></figure>
+      <figure><figcaption>03</figcaption><img src="{{ url_for('static', filename='bi/finebi-3-tag.png') }}" alt="标签" loading="lazy" draggable="false"></figure>
+      <figure><figcaption>04</figcaption><img src="{{ url_for('static', filename='bi/finebi-4-discount.png') }}" alt="打折" loading="lazy" draggable="false"></figure>
+      <figure><figcaption>05</figcaption><img src="{{ url_for('static', filename='bi/finebi-5-month.png') }}" alt="上架月份" loading="lazy" draggable="false"></figure>
+      <figure><figcaption>06</figcaption><img src="{{ url_for('static', filename='bi/finebi-6-playtime.png') }}" alt="游玩时长" loading="lazy" draggable="false"></figure>
+      <figure><figcaption>07</figcaption><img src="{{ url_for('static', filename='bi/finebi-7-language.png') }}" alt="语言" loading="lazy" draggable="false"></figure>
+    </div>
+  </div>
+</section>
+<button id="mktBtn" type="button" aria-label="市场看板"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>
+
+<header id="bar" inert>
+  <button id="homeBtn" type="button" aria-label="重新搜索">
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5.5 5.5"/></svg>
+    <span class="gn" id="topName"></span><span class="gi" id="topId"></span>
+  </button>
+  <div id="tabs" role="tablist" aria-label="页"></div>
+</header>
+
+<main id="stage" inert>
+  <section class="pg" role="tabpanel"><div class="up"><div class="rise"><svg class="lay" role="img" aria-label="评测与游戏信息"></svg></div></div><div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="估算销量"></svg></div></div></section>
+  <section class="pg" role="tabpanel"><div class="up"><div class="rise"><svg class="lay" role="img" aria-label="月均在线人数"></svg></div></div><div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="美区价格与年表"></svg></div></div></section>
+  <section class="pg" role="tabpanel"><div class="up"><div class="rise"><svg class="lay" role="img" aria-label="信号 A 梯度提升树与信号 B 在线推算"></svg></div></div><div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="份/评测与误差倍数"></svg></div></div></section>
+  <section class="pg" role="tabpanel"><div class="up"><div class="rise"><svg class="lay" role="img" aria-label="销量概况"></svg></div></div><div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="销量分布与分位数"></svg></div></div></section>
+  <section class="pg" role="tabpanel">
+    <div class="up"><div class="rise">
+      <svg class="lay" aria-hidden="true"></svg>
+      <div id="fmsg" role="status" aria-live="polite"></div>
+      <form class="form" id="fb" novalidate>
+        <div class="fld">
+          <span class="fl" id="fvlbl">估算评价<span class="req">*</span></span>
+          <div class="seg" id="fverd" role="radiogroup" aria-labelledby="fvlbl">
+            <button type="button" class="vbtn" role="radio" aria-checked="false" data-v="偏高">偏高</button>
+            <button type="button" class="vbtn" role="radio" aria-checked="false" data-v="差不多">差不多</button>
+            <button type="button" class="vbtn" role="radio" aria-checked="false" data-v="偏低">偏低</button>
+          </div>
+        </div>
+        <div class="fld"><label for="fv">实测销量</label><div class="in" id="fvin"><input id="fv" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="u">份</span></div></div>
+        <div class="fld"><label for="fd">公布日期</label><div class="in"><input id="fd" type="date"></div></div>
+        <div class="fld"><label for="fs" id="fslbl">来源说明</label><div class="in" id="fsin"><input id="fs" type="text" maxlength="500" placeholder="链接 / 原话" autocomplete="off" spellcheck="false"></div></div>
+        <button type="submit" id="fbtn">提交</button>
+      </form>
+    </div></div>
+    <div class="dn"><div class="rise"><svg class="lay" role="img" aria-label="反馈与估算对比"></svg></div></div>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
