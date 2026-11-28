@@ -175,6 +175,9 @@ def game(appid):
     if not head:
         return jsonify(error="not_in_warehouse"), 404
     (name, release, sample_id, cutoff, est, reviews, pos_rate, purchase, price) = head[0]
+    # 只估今天：样本不是今天（UTC，和 query 取截止日一样）采的，就当没有，前端会走现场查询覆盖它
+    if cutoff != datetime.now(UTC).date():
+        return jsonify(error="not_today"), 404
 
     sample = read_sample(sample_id)
     if sample.empty:
@@ -238,8 +241,8 @@ def none_if_nan(v):
 JOBS = {}  # appid -> {"step": 0..3, "state": "running" / "done" / "error", "error": 原因}
 JOBS_LOCK = threading.Lock()
 STEPS = [
-    [sys.executable, "-m", "query"],  # 采这一款、重跑清洗；最后打印估算
-    [sys.executable, "-m", "warehouse"],  # 重新装载数仓
+    [sys.executable, "-m", "query"],  # 清掉这款旧的 query 数据、采这一款、重跑清洗；最后打印估算
+    [sys.executable, "-m", "warehouse", "--appid"],  # 只装这一款
 ]
 
 
@@ -248,7 +251,7 @@ def run_job(appid):
     try:
         for i, cmd in enumerate(STEPS):
             job["step"] = i
-            args = [*cmd, str(appid)] if cmd[-1] == "query" else cmd
+            args = [*cmd, str(appid)]
             result = subprocess.run(
                 args, cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 env={**os.environ, "PYTHONIOENCODING": "utf-8"},
