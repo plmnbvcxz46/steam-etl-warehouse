@@ -307,16 +307,19 @@ def feedback():
                 return jsonify(error="日期"), 400
         except ValueError:
             return jsonify(error="日期"), 400
-    if not mysql_rows("SELECT 1 FROM fact_sales WHERE sample_id = %s", (sample_id,)):
+    # 反馈是快照：挂在游戏上，带着截至哪天和当时展示的估算值，样本被覆盖后照样看得懂
+    shown = mysql_rows("SELECT appid, cutoff_date, estimate FROM fact_sales WHERE sample_id = %s", (sample_id,))
+    if not shown:
         return jsonify(error="样本"), 400
+    appid, cutoff, estimate_shown = shown[0]
 
     my = connect_mysql()
     try:
         with my.cursor() as cur:
             cur.execute(
-                "INSERT INTO fact_feedback (sample_id, submitted_at, verdict, claimed_value, report_date, source_note)"
-                " VALUES (%s, %s, %s, %s, %s, %s)",
-                (sample_id, now_utc_str(), verdict, claimed, report_date, note),
+                "INSERT INTO fact_feedback (appid, submitted_at, report_date, estimate_shown, verdict,"
+                " claimed_value, source_note) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (appid, now_utc_str(), report_date or cutoff, estimate_shown, verdict, claimed, note),
             )
             feedback_id = cur.lastrowid
         my.commit()
