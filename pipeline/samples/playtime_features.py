@@ -4,6 +4,8 @@
 抽样每段最多取 100 条，各段一共有多少条却不一样，所以按段加权，算法见讲解稿 6.5。
 """
 
+from pipeline.scope import appid_condition
+
 MINUTES_PER_HOUR = 60
 
 
@@ -23,7 +25,7 @@ def weighted_median(values, weights):
             return value
 
 
-def load_playtime_inputs(conn):
+def load_playtime_inputs(conn, appid=None):
     """一次读出全部样本算时长要用的数据，返回两个字典，键都是 (appid, 截止日)：
 
     - window_totals：{(appid, 截止日): {段号: 这一段的评测总数}}，来自 raw_review_windows
@@ -33,19 +35,22 @@ def load_playtime_inputs(conn):
     同一款游戏的每个截止日各抽了一组评测，键里带上截止日，训练和校准各取各的那组。
     一次读完再按键查，不用每个样本查一次数据库。
     """
+    where, params = appid_condition(appid)
     window_totals = {}
-    for appid, cutoff_date, window, total in conn.execute(
-        "SELECT appid, cutoff_date, window, total FROM raw_review_windows"
+    for game_id, cutoff_date, window, total in conn.execute(
+        f"SELECT appid, cutoff_date, window, total FROM raw_review_windows{where}", params
     ):
         # setdefault：这个样本第一次出现时先放一个空字典，再往里填段号
-        window_totals.setdefault((appid, cutoff_date), {})[window] = total
+        window_totals.setdefault((game_id, cutoff_date), {})[window] = total
 
+    where, params = appid_condition(appid, joiner="AND")
     playtimes = {}
-    for appid, cutoff_date, window, minutes in conn.execute(
+    for game_id, cutoff_date, window, minutes in conn.execute(
         "SELECT appid, cutoff_date, window, playtime_at_review_min FROM raw_reviews"
-        " WHERE playtime_at_review_min IS NOT NULL"
+        f" WHERE playtime_at_review_min IS NOT NULL{where}",
+        params,
     ):
-        playtimes.setdefault((appid, cutoff_date), []).append((window, minutes))
+        playtimes.setdefault((game_id, cutoff_date), []).append((window, minutes))
 
     return window_totals, playtimes
 

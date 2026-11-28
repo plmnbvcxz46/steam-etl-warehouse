@@ -14,6 +14,7 @@ import sqlite3
 
 from common.log import setup_logging
 from common.paths import DB_PATH
+from pipeline.scope import appid_condition, rewrite_table
 
 logger = logging.getLogger(__name__)
 
@@ -111,34 +112,30 @@ def merge_queries(appid, cutoff_date, counts):
     return row
 
 
-def build_cleaned_review_counts(conn):
-    """读 raw_review_counts，重建 cleaned_review_counts。
+def build_cleaned_review_counts(conn, appid=None):
+    """读 raw_review_counts，重建 cleaned_review_counts；给了 appid 只重算这一款。
 
     评测数为 0 的不写入，最后在汇总日志里记个数。
     """
+    where, params = appid_condition(appid)
     raw_rows = conn.execute(
         "SELECT appid, cutoff_date, query, total, positive FROM raw_review_counts"
-        " ORDER BY appid, cutoff_date"
+        f"{where} ORDER BY appid, cutoff_date",
+        params,
     ).fetchall()
     grouped = group_by_game(raw_rows)
 
     cleaned_rows = []
     zero_review_count = 0
-    for (appid, cutoff_date), counts in grouped.items():
-        row = merge_queries(appid, cutoff_date, counts)
+    for (game_id, cutoff_date), counts in grouped.items():
+        row = merge_queries(game_id, cutoff_date, counts)
         # 截止日前一条评测都没有，k = 玩家数 ÷ 评测数 无从算起
         if row["total_reviews"] == 0:
             zero_review_count += 1
             continue
         cleaned_rows.append(row)
 
-    # 删旧表、建新表、写入放在同一个事务里：中途出错就整体撤销，旧表原样还在。
-    # 要手动写 BEGIN，因为 sqlite3 模块只在 INSERT 这类语句前才自动开事务
-    with conn:
-        conn.execute("BEGIN")
-        conn.execute("DROP TABLE IF EXISTS cleaned_review_counts")
-        conn.execute(CREATE_TABLE_SQL)
-        conn.executemany(INSERT_SQL, cleaned_rows)
+    rewrite_table(conn, "cleaned_review_counts", CREATE_TABLE_SQL, INSERT_SQL, cleaned_rows, appid)
 
     logger.info(
         "raw_review_counts 共 %d 款（游戏 × 截止日）：写入 %d，评测数为 0 的 %d",
@@ -148,13 +145,13 @@ def build_cleaned_review_counts(conn):
     )
 
 
-def main():
+def main(appid=None):
     """命令行入口：python -m pipeline.review_counts"""
     setup_logging("cleaned_review_counts.log")
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        build_cleaned_review_counts(conn)
+        build_cleaned_review_counts(conn, appid)
     finally:
         conn.close()
 

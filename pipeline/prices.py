@@ -16,6 +16,7 @@ from datetime import datetime
 
 from common.log import setup_logging
 from common.paths import DB_PATH
+from pipeline.scope import appid_condition, rewrite_table
 
 logger = logging.getLogger(__name__)
 
@@ -94,25 +95,21 @@ def make_segments(appid, rows):
     return segments
 
 
-def build_cleaned_prices(conn):
-    """读 raw_price_history，重建 cleaned_prices。"""
+def build_cleaned_prices(conn, appid=None):
+    """读 raw_price_history，重建 cleaned_prices；给了 appid 只重算这一款。"""
+    where, params = appid_condition(appid)
     raw_rows = conn.execute(
         "SELECT appid, changed_at, regular, price, cut, fetched_at FROM raw_price_history"
-        " ORDER BY appid, changed_at"
+        f"{where} ORDER BY appid, changed_at",
+        params,
     ).fetchall()
     grouped = group_by_game(raw_rows)
 
     cleaned_rows = []
-    for appid, rows in grouped.items():
-        cleaned_rows.extend(make_segments(appid, rows))
+    for game_id, rows in grouped.items():
+        cleaned_rows.extend(make_segments(game_id, rows))
 
-    # 删旧表、建新表、写入放在同一个事务里：中途出错就整体撤销，旧表原样还在。
-    # 要手动写 BEGIN，因为 sqlite3 模块只在 INSERT 这类语句前才自动开事务
-    with conn:
-        conn.execute("BEGIN")
-        conn.execute("DROP TABLE IF EXISTS cleaned_prices")
-        conn.execute(CREATE_TABLE_SQL)
-        conn.executemany(INSERT_SQL, cleaned_rows)
+    rewrite_table(conn, "cleaned_prices", CREATE_TABLE_SQL, INSERT_SQL, cleaned_rows, appid)
 
     # 只切段不删行，两个数应该相等；不相等说明代码有错，日志里一眼能看出来
     logger.info(
@@ -123,13 +120,13 @@ def build_cleaned_prices(conn):
     )
 
 
-def main():
+def main(appid=None):
     """命令行入口：python -m pipeline.prices"""
     setup_logging("cleaned_prices.log")
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        build_cleaned_prices(conn)
+        build_cleaned_prices(conn, appid)
     finally:
         conn.close()
 

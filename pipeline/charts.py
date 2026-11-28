@@ -17,6 +17,7 @@ import sqlite3
 
 from common.log import setup_logging
 from common.paths import DB_PATH
+from pipeline.scope import appid_condition, rewrite_table
 
 logger = logging.getLogger(__name__)
 
@@ -59,20 +60,15 @@ def to_cleaned_row(appid, month, avg_players):
     }
 
 
-def build_cleaned_charts(conn):
-    """读 raw_charts_monthly，重建 cleaned_charts_monthly。"""
+def build_cleaned_charts(conn, appid=None):
+    """读 raw_charts_monthly，重建 cleaned_charts_monthly；给了 appid 只重算这一款。"""
+    where, params = appid_condition(appid)
     raw_rows = conn.execute(
-        "SELECT appid, month, avg_players FROM raw_charts_monthly ORDER BY appid, month"
+        f"SELECT appid, month, avg_players FROM raw_charts_monthly{where} ORDER BY appid, month", params
     ).fetchall()
-    cleaned_rows = [to_cleaned_row(appid, month, avg) for appid, month, avg in raw_rows]
+    cleaned_rows = [to_cleaned_row(game_id, month, avg) for game_id, month, avg in raw_rows]
 
-    # 删旧表、建新表、写入放在同一个事务里：中途出错就整体撤销，旧表原样还在。
-    # 要手动写 BEGIN，因为 sqlite3 模块只在 INSERT 这类语句前才自动开事务
-    with conn:
-        conn.execute("BEGIN")
-        conn.execute("DROP TABLE IF EXISTS cleaned_charts_monthly")
-        conn.execute(CREATE_TABLE_SQL)
-        conn.executemany(INSERT_SQL, cleaned_rows)
+    rewrite_table(conn, "cleaned_charts_monthly", CREATE_TABLE_SQL, INSERT_SQL, cleaned_rows, appid)
 
     # 只换算不删行，两个数应该相等；不相等说明代码有错，日志里一眼能看出来
     game_count = len({row["appid"] for row in cleaned_rows})
@@ -81,13 +77,13 @@ def build_cleaned_charts(conn):
     )
 
 
-def main():
+def main(appid=None):
     """命令行入口：python -m pipeline.charts"""
     setup_logging("cleaned_charts.log")
 
     conn = sqlite3.connect(DB_PATH)
     try:
-        build_cleaned_charts(conn)
+        build_cleaned_charts(conn, appid)
     finally:
         conn.close()
 

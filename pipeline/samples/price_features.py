@@ -8,6 +8,7 @@
 import logging
 
 from pipeline.prices import days_between
+from pipeline.scope import appid_condition
 
 logger = logging.getLogger(__name__)
 
@@ -32,27 +33,29 @@ EMPTY_FEATURES = {
 }
 
 
-def load_price_segments(conn):
+def load_price_segments(conn, appid=None):
     """读出全部价格段，同一时刻的两条记录已只留一条。
 
     返回 {appid: [(started_at, ended_at, regular, price, cut), ...]}，每款按开始时刻排好序。
     去重和截止日无关，所以读的时候就做掉，接不上的总数在这里记日志。
     """
     # 同一时刻的几条按原价、实付价排，“取第一条”每次都取到同一条
+    where, params = appid_condition(appid)
     rows = conn.execute(
         "SELECT appid, started_at, ended_at, regular, price, cut FROM cleaned_prices"
-        " ORDER BY appid, started_at, regular, price"
+        f"{where} ORDER BY appid, started_at, regular, price",
+        params,
     ).fetchall()
 
     grouped = {}
-    for appid, started_at, ended_at, regular, price, cut in rows:
-        grouped.setdefault(appid, []).append((started_at, ended_at, regular, price, cut))
+    for game_id, started_at, ended_at, regular, price, cut in rows:
+        grouped.setdefault(game_id, []).append((started_at, ended_at, regular, price, cut))
 
     segments_by_game = {}
     unmatched_total = 0
-    for appid, segments in grouped.items():
+    for game_id, segments in grouped.items():
         kept, unmatched = pick_one_per_time(segments)
-        segments_by_game[appid] = kept
+        segments_by_game[game_id] = kept
         unmatched_total += unmatched
 
     logger.info("同一时刻有多条价格记录、前后都接不上原价的 %d 处，取了原价最低的那条", unmatched_total)
