@@ -1,0 +1,335 @@
+"""网页：python -m web，浏览器打开 http://127.0.0.1:5000
+
+一个页面（templates/index.html）加几个接口，数据都从 MySQL 数仓读，设计见 docs/DEVELOPMENT.md 第 2 节的数据流 ③ ④：
+- GET  /api/market          全市场销量分布（v_market），首页和市场页用
+- GET  /api/search?q=       按名字或 appid 找游戏（dim_game）
+- GET  /api/game/<appid>    一款游戏最新的 query 样本：数仓里的商店、价格、在线、评测数据，加冻结模型的估算
+- POST /api/query/<appid>   没有 query 样本的游戏：后台跑单款查询（采集、清洗）再重新装载数仓
+- GET  /api/query/<appid>   上面那个任务走到哪一步
+- POST /api/feedback        实测反馈，写进 fact_feedback，状态"待核实"
+
+网页只估今天：只看 query 样本，train、calib 样本的真值都是历史快照，不上网页。
+估算在 query 样本第一次被打开时算一次，写进 fact_sales.estimate 和 fact_estimate。
+"""
+
+import logging
+import math
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
+from datetime import UTC, date, datetime
+
+import joblib
+import numpy as np
+import pandas as pd
+from flask import Flask, jsonify, render_template, request
+
+from common.clock import now_utc_str
+from common.log import setup_logging
+from common.paths import DB_PATH, FROZEN_MODEL_PATH, PROJECT_ROOT
+from pipeline.review_counts import LANGUAGES
+from query.__main__ import confidence_label, estimate_parts
+from warehouse.load import connect_mysql
+
+logger = logging.getLogger(__name__)
+
+app = Flask(__name__)
+app.json.ensure_ascii = False
+
+FROZEN = joblib.load(FROZEN_MODEL_PATH)
+MODEL_VERSION = "frozen-" + datetime.fromtimestamp(FROZEN_MODEL_PATH.stat().st_mtime).strftime("%Y%m%d")
+
+# 市场分布的分箱：log10(销量) 从 1 到 8，每 0.025 一格，和页面上的纵轴一致
+BIN_LO, BIN_HI, BIN_STEP = 1.0, 8.0, 0.025
+N_BINS = round((BIN_HI - BIN_LO) / BIN_STEP)
+
+VERDICTS = {"偏高", "差不多", "偏低"}
+
+
+def mysql_rows(sql, params=()):
+    my = connect_mysql()
+    try:
+        with my.cursor() as cur:
+            cur.execute(sql, params)
+            return cur.fetchall()
+    finally:
+        my.close()
+
+
+@app.get("/")
+def index():
+    return render_template("index.html")
+
+
+# ---------------------------------------------------------------- 市场
+
+
+@app.get("/api/market")
+def market():
+    sales = [float(r[0]) for r in mysql_rows("SELECT sales FROM v_market")]
+    bins = [0] * N_BINS
+    for v in sales:
+        i = math.floor((math.log10(max(v, 10)) - BIN_LO) / BIN_STEP)
+        bins[min(max(i, 0), N_BINS - 1)] += 1
+    return jsonify(bins=bins, median=float(np.median(sales)) if sales else 0, total=len(sales))
+
+
+# ---------------------------------------------------------------- 搜索
+
+
+@app.get("/api/search")
+def search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify([])
+    appid = int(q) if q.isdigit() else -1
+    rows = mysql_rows(
+        "SELECT g.appid, g.name FROM dim_game g"
+        " LEFT JOIN (SELECT appid, MAX(total_reviews) AS r FROM fact_sales GROUP BY appid) s ON s.appid = g.appid"
+        " WHERE g.appid = %s OR g.name LIKE %s"
+        " ORDER BY g.appid = %s DESC, g.name = %s DESC, s.r IS NULL, s.r DESC LIMIT 10",
+        (appid, f"%{q}%", appid, q),
+    )
+    return jsonify([{"id": a, "n": n} for a, n in rows])
+
+
+# ---------------------------------------------------------------- 单款游戏
+
+
+def read_sample(sample_id):
+    """样本表里这一行（模型输入），从 SQLite 读：数仓里只装了展示和分析要用的列。"""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        return pd.read_sql_query("SELECT * FROM cleaned_samples WHERE sample_id = ?", conn, params=(sample_id,))
+    finally:
+        conn.close()
+
+
+def save_estimate(sample_id, reviews, parts, label):
+    """query 样本的估算写进数仓：fact_sales.estimate 和 fact_estimate，一个事务。"""
+    my = connect_mysql()
+    try:
+        with my.cursor() as cur:
+            cur.execute(
+                "UPDATE fact_sales SET estimate = %s WHERE sample_id = %s AND split = 'query'",
+                (round(parts["units"]), sample_id),
+            )
+            cur.execute(
+                "INSERT INTO fact_estimate (sample_id, model_version, estimated_at, interval_low, interval_high,"
+                " confidence_label, signal_a, signal_b) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                " AS new ON DUPLICATE KEY UPDATE model_version = new.model_version, estimated_at = new.estimated_at,"
+                " interval_low = new.interval_low, interval_high = new.interval_high,"
+                " confidence_label = new.confidence_label, signal_a = new.signal_a, signal_b = new.signal_b",
+                (
+                    sample_id,
+                    MODEL_VERSION,
+                    now_utc_str(),
+                    round(parts["low"]),
+                    round(parts["high"]),
+                    label,
+                    round(reviews * math.exp(parts["signal_a"])),
+                    None if parts["signal_b"] is None else round(reviews * math.exp(parts["signal_b"])),
+                ),
+            )
+        my.commit()
+        logger.info("写入估算 %s：%d 份", sample_id, round(parts["units"]))
+    except Exception:
+        my.rollback()
+        logger.exception("写入估算失败，已回滚：%s", sample_id)
+        raise
+    finally:
+        my.close()
+
+
+def month_series(rows):
+    """[(月份, 人数)] 补成连续的月份，缺的月份记 None。返回 (起始月, 人数列表)。"""
+    if not rows:
+        return None, []
+    by_month = dict(rows)
+    y, m = map(int, rows[0][0].split("-"))
+    end = rows[-1][0]
+    out = []
+    while True:
+        key = f"{y:04d}-{m:02d}"
+        out.append(by_month.get(key))
+        if key == end:
+            break
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return rows[0][0], out
+
+
+@app.get("/api/game/<int:appid>")
+def game(appid):
+    head = mysql_rows(
+        "SELECT g.name, g.release_date, s.sample_id, s.cutoff_date, s.estimate,"
+        " s.total_reviews, r.positive_rate, r.steam_purchase_ratio, p.price_at_cutoff_usd"
+        " FROM dim_game g"
+        " JOIN fact_sales s ON s.appid = g.appid"
+        " LEFT JOIN fact_review_summary r ON r.sample_id = s.sample_id"
+        " LEFT JOIN fact_price_summary p ON p.sample_id = s.sample_id"
+        " WHERE g.appid = %s AND s.split = 'query' ORDER BY s.cutoff_date DESC LIMIT 1",
+        (appid,),
+    )
+    if not head:
+        return jsonify(error="not_in_warehouse"), 404
+    (name, release, sample_id, cutoff, est, reviews, pos_rate, purchase, price) = head[0]
+
+    sample = read_sample(sample_id)
+    if sample.empty:
+        return jsonify(error="no_sample"), 404
+    parts = estimate_parts(sample, FROZEN)
+    label = confidence_label(reviews, parts["divergence"])
+    if est is None:
+        save_estimate(sample_id, reviews, parts, label)
+
+    tags = [t for (t,) in mysql_rows("SELECT tag_name FROM dim_game_tag WHERE appid = %s ORDER BY tag_rank LIMIT 5", (appid,))]
+    prices = [
+        [a.strftime("%Y-%m-%d"), min(e, datetime.combine(cutoff, datetime.min.time())).strftime("%Y-%m-%d"), float(p)]
+        for a, e, p in mysql_rows(
+            "SELECT started_at, ended_at, price FROM fact_price_history WHERE appid = %s AND started_at < %s ORDER BY started_at",
+            (appid, cutoff),
+        )
+    ]
+    players_start, players = month_series(
+        mysql_rows(
+            "SELECT month, avg_players FROM fact_players_monthly WHERE appid = %s AND month <= %s ORDER BY month",
+            (appid, cutoff.strftime("%Y-%m")),
+        )
+    )
+    shares = sample[[f"share_{code}" for code in LANGUAGES]].iloc[0]
+    has_b = parts["signal_b"] is not None
+
+    return jsonify(
+        id=appid,
+        n=name,
+        sample=sample_id,
+        cutoff=cutoff.isoformat(),
+        rel=release.isoformat(),
+        positiveRate=None if pos_rate is None else pos_rate * 100,
+        steamPurchase=None if purchase is None else purchase * 100,
+        playtimeHrs=none_if_nan(sample["playtime_median_hrs"].iloc[0]),
+        langs=int((shares > 0).sum()),
+        reviews=reviews,
+        fullPrice=None if price is None else float(price),
+        tags=tags,
+        ka=math.exp(parts["signal_a"]),
+        kb=math.exp(parts["signal_b"]) if has_b else None,
+        wa=parts["a_share"],
+        wb=1 - parts["a_share"] if has_b else 0,
+        k=parts["units"] / reviews,
+        lo=parts["low_ratio"],
+        hi=parts["high_ratio"],
+        confidence=label,
+        prices=prices,
+        playersStart=players_start,
+        players=players,
+    )
+
+
+def none_if_nan(v):
+    return None if v is None or (isinstance(v, float) and math.isnan(v)) or pd.isna(v) else float(v)
+
+
+# ---------------------------------------------------------------- 数仓里没有的游戏：现场查询
+
+
+JOBS = {}  # appid -> {"step": 0..3, "state": "running" / "done" / "error", "error": 原因}
+JOBS_LOCK = threading.Lock()
+STEPS = [
+    [sys.executable, "-m", "query"],  # 采这一款、重跑清洗；最后打印估算
+    [sys.executable, "-m", "warehouse"],  # 重新装载数仓
+]
+
+
+def run_job(appid):
+    job = JOBS[appid]
+    try:
+        for i, cmd in enumerate(STEPS):
+            job["step"] = i
+            args = [*cmd, str(appid)] if cmd[-1] == "query" else cmd
+            result = subprocess.run(
+                args, cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            )
+            if result.returncode != 0:
+                # query 不是游戏时用 sys.exit 给原因，打在 stderr 最后一行
+                reason = (result.stderr.strip().splitlines() or ["失败"])[-1]
+                logger.error("现场查询 %s 第 %d 步失败：%s", appid, i, result.stderr[-2000:])
+                job.update(state="error", error=reason)
+                return
+        job.update(step=len(STEPS), state="done")
+    except Exception as error:
+        logger.exception("现场查询 %s 出错", appid)
+        job.update(state="error", error=f"{type(error).__name__}: {error}")
+
+
+@app.post("/api/query/<int:appid>")
+def start_query(appid):
+    with JOBS_LOCK:
+        job = JOBS.get(appid)
+        if job is None or job["state"] == "error":
+            JOBS[appid] = {"step": 0, "state": "running", "error": None}
+            threading.Thread(target=run_job, args=(appid,), daemon=True).start()
+    return jsonify(JOBS[appid])
+
+
+@app.get("/api/query/<int:appid>")
+def query_status(appid):
+    job = JOBS.get(appid)
+    return (jsonify(job), 200) if job else (jsonify(error="no_job"), 404)
+
+
+# ---------------------------------------------------------------- 反馈
+
+
+@app.post("/api/feedback")
+def feedback():
+    body = request.get_json(silent=True) or {}
+    sample_id = body.get("sample")
+    verdict = body.get("verdict")
+    claimed = body.get("claimed")
+    report_date = body.get("reportDate") or None
+    note = (body.get("note") or "").strip()[:500] or None
+
+    if verdict not in VERDICTS:
+        return jsonify(error="缺评价"), 400
+    if claimed is not None:
+        if not isinstance(claimed, (int, float)) or claimed <= 0:
+            return jsonify(error="销量格式"), 400
+        if not note:
+            return jsonify(error="缺来源"), 400
+        claimed = round(claimed)
+    if report_date:
+        try:
+            if date.fromisoformat(report_date) > datetime.now(UTC).date():
+                return jsonify(error="日期"), 400
+        except ValueError:
+            return jsonify(error="日期"), 400
+    if not mysql_rows("SELECT 1 FROM fact_sales WHERE sample_id = %s", (sample_id,)):
+        return jsonify(error="样本"), 400
+
+    my = connect_mysql()
+    try:
+        with my.cursor() as cur:
+            cur.execute(
+                "INSERT INTO fact_feedback (sample_id, submitted_at, verdict, claimed_value, report_date, source_note)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (sample_id, now_utc_str(), verdict, claimed, report_date, note),
+            )
+            feedback_id = cur.lastrowid
+        my.commit()
+    except Exception:
+        my.rollback()
+        logger.exception("写入反馈失败，已回滚：%s", sample_id)
+        raise
+    finally:
+        my.close()
+    logger.info("反馈 %d：%s %s %s", feedback_id, sample_id, verdict, claimed)
+    return jsonify(id=feedback_id, status="待核实")
+
+
+def main():
+    setup_logging("web.log")
+    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
