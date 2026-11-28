@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>架构图</title>
+<style>
+  html, body { margin: 0; background: #F5F7F9; }
+  svg { display: block; font-family: "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif; }
+  .ttl { font-size: 26px; font-weight: 700; fill: #10202E; letter-spacing: .06em; }
+  .num { font-size: 13px; font-weight: 600; fill: #98A8B8; letter-spacing: .08em; }
+  .lname { font-size: 22px; font-weight: 700; fill: #10202E; }
+  .sub { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 12.5px; fill: #98A8B8; }
+  .mname { font-size: 17px; font-weight: 700; fill: #10202E; }
+  .mdet { font-size: 13.5px; fill: #4E6072; }
+  .code { font-family: "DejaVu Sans Mono", Consolas, monospace; }
+  .dk .num, .dk .sub { fill: rgba(255,255,255,.6); }
+  .dk .lname, .dk .mname { fill: #FFFFFF; }
+  .dk .mdet { fill: rgba(255,255,255,.8); }
+  .hd { font-size: 14px; font-weight: 600; fill: #4E6072; letter-spacing: .1em; }
+  .k { font-size: 14px; fill: #98A8B8; }
+  .v { font-size: 15px; fill: #10202E; }
+</style>
+</head>
+<body>
+<svg id="fig" width="1600" height="900" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+// 分层从上往下画：应用在最上，数据源在最下
+const LAYERS = [
+  { n: "05", name: "应用", sub: "web/ · FineBI", style: "app", mods: [
+    ["FineBI 看板", "7 张图"], ["网页看板", "ECharts · 7 张图"], ["现场查询", "一款 · 约 10 秒"], ["反馈审核", "采纳 · 回流"] ] },
+  { n: "04", name: "数据仓库", sub: "warehouse/ · MySQL 8", style: "dw", mods: [
+    ["维度表", "dim_* 2 张"], ["事实表", "fact_* 9 张 · 362 万行"], ["视图", "v_* 5 个"], ["装载日志", "etl_log"] ] },
+  { n: "03", name: "建模", sub: "analysis/", style: "box", mods: [
+    ["信号 A", "梯度提升树"], ["信号 B", "在线人数推算"], ["融合与校准", "80% 区间"], ["冻结模型", "frozen.joblib"] ] },
+  { n: "02", name: "采集与清洗", sub: "crawler/ · pipeline/\nSQLite", style: "box", mods: [
+    ["采集", "5 路并行 · raw_* 14 张"], ["清洗", "cleaned_* 6 张"], ["样本宽表", "cleaned_samples"] ] },
+  { n: "01", name: "数据源", sub: "", style: "src", mods: [
+    ["Steam 商店", "商店信息 · 标签"], ["Steam 评测", "评测 · 评测数"], ["IsThereAnyDeal", "价格历史"], ["SteamCharts", "月度在线"], ["销量真值", "3 个来源"] ] },
+];
+const SIDE = [
+  ["技术栈", [["语言", "Python 3.11"], ["采集", "requests"], ["清洗", "pandas · NumPy"], ["建模", "scikit-learn"], ["存储", "SQLite · MySQL 8"], ["网页", "Flask · ECharts"], ["看板", "FineBI"], ["测试", "pytest · 126 个"]]],
+  ["特色", [["单款现场 ETL", ""], ["反馈审核回流", ""], ["一表一事务", ""], ["断点续采", ""], ["站点限速", ""]]],
+  ["公共", [["common/", "路径 · 时钟 · 日志"]]],
+];
+
+const svg = document.getElementById("fig");
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, text, parent = svg) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+
+el("text", { class: "ttl", x: 45, y: 58 }, "系统架构");
+el("defs", {}).innerHTML = '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#98A8B8"/></marker>';
+
+const X0 = 45, X1 = 1180, LABEL_W = 230, TOP = 96, H = 132, GAP = 24, PAD = 14, MGAP = 12;
+LAYERS.forEach((L, i) => {
+  const y = TOP + i * (H + GAP);
+  const g = el("g", { class: L.style === "dw" ? "dk" : "" });
+  const frame = { src: ["none", "#98A8B8", "5 4"], dw: ["#0E5C9A", "#0E5C9A", ""], app: ["#FFFFFF", "#0E5C9A", ""], box: ["#FFFFFF", "#10202E", ""] }[L.style];
+  el("rect", { x: X0, y, width: X1 - X0, height: H, fill: frame[0], stroke: frame[1], "stroke-width": 1.5, "stroke-dasharray": frame[2] }, null, g);
+  el("text", { class: "num", x: X0 + 18, y: y + 34 }, L.n, g);
+  el("text", { class: "lname", x: X0 + 18, y: y + 66 }, L.name, g);
+  L.sub.split("\n").forEach((line, k) => line && el("text", { class: "sub", x: X0 + 18, y: y + 92 + k * 18 }, line, g));
+  // 层内的模块：等宽小格
+  const mx0 = X0 + LABEL_W, mw = (X1 - PAD - mx0 - MGAP * (L.mods.length - 1)) / L.mods.length;
+  const cellStroke = L.style === "dw" ? "rgba(255,255,255,.35)" : "#CDD8E2";
+  L.mods.forEach(([name, det], j) => {
+    const x = mx0 + j * (mw + MGAP);
+    el("rect", { x, y: y + PAD, width: mw, height: H - 2 * PAD, fill: "none", stroke: cellStroke, "stroke-width": 1 }, null, g);
+    el("text", { class: "mname", x: x + 16, y: y + 58 }, name, g);
+    el("text", { class: "mdet" + (/^[\w.]+$/.test(det) ? " code" : ""), x: x + 16, y: y + 88 }, det, g);
+  });
+  // 层间箭头：下层往上层送数据
+  if (i < LAYERS.length - 1) {
+    const ay = y + H + GAP;
+    el("line", { x1: X0 + 120, y1: ay - 2, x2: X0 + 120, y2: y + H + 3, stroke: "#98A8B8", "stroke-width": 1.8, "marker-end": "url(#ah)" });
+  }
+});
+
+// 右栏：技术栈、特色、公共
+const SX = 1220, SW = 335;
+let sy = TOP;
+SIDE.forEach(([head, rows]) => {
+  el("text", { class: "hd", x: SX, y: sy + 16 }, head);
+  el("line", { x1: SX, y1: sy + 28, x2: SX + SW, y2: sy + 28, stroke: "#CDD8E2" });
+  sy += 58;
+  rows.forEach(([k, v]) => {
+    if (v) {
+      el("text", { class: "k" + (k.includes("/") ? " code" : ""), x: SX, y: sy }, k);
+      el("text", { class: "v", x: SX + 92, y: sy }, v);
+    } else {
+      el("text", { class: "v", x: SX, y: sy }, k);
+    }
+    sy += 29;
+  });
+  sy += 22;
+});
+</script>
+</body>
+</html>
