@@ -41,7 +41,7 @@ const EXTRA = { default: 0.35, 1: 1.6, 5: 0.6, 6: 1.4, 7: 1.0, 8: 0.6, 9: 1.6, 1
 
 // script.md 那一片（背景、爬取、数仓、查询）各镜的留白
 const LEAD2 = { 1: 2.6, 4: 2.8, 10: 2.8, 16: 2.8, 17: 0.8, 19: 0.6 };  // 每块第一镜开头 2 秒是标题卡
-const EXTRA2 = { default: 0.9, 3: 1.6, 9: 1.4, 15: 1.4, 16: 1.5, 17: 1.0, 18: 3.0, 19: 4.0, 20: 2.5 };
+const EXTRA2 = { default: 0.9, 2: 1.4, 3: 1.6, 9: 1.4, 15: 1.4, 16: 1.5, 17: 1.0, 18: 3.0, 19: 4.0, 20: 2.5 };
 
 // --script：录 script.md 那一片（film2.html），否则录原来的建模那一片（storyboard.md、film.html）
 const SCRIPT = process.argv.includes("--script");

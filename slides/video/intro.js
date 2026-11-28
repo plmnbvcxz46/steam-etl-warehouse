@@ -20,17 +20,19 @@ function prepareIntro() {
   GRID.rows = Math.ceil(FACTS.games / GRID.cols);
   const b = {};
   // 镜 1
-  b.grid = s0(1) + CARD_SECS + 0.1;
-  b.q = word(1, "官方不公开");
+  b.bars = s0(1) + CARD_SECS + 0.1;
+  b.goal = word(1, "Steam 游戏市场");
+  b.dims = [word(1, "价格"), word(1, "类型"), word(1, "上架时间")];
   // 镜 2
-  b.single = word(2, "单款游戏");
-  b.market = word(2, "整个市场");
-  b.dims = word(2, "价格");
+  b.grid = s0(2) + 0.2;
+  b.each = word(2, "每款游戏");
+  b.q = word(2, "官方不公开");
   // 镜 3
   b.crawl = word(3, "爬取");
   b.model = word(3, "建模");
+  b.sales = word(3, "估算每款游戏的销量");
   b.dw = word(3, "数据仓库");
-  b.query = word(3, "网页查询");
+  b.query = word(3, "网页可以查询");
   b.back = word(3, "回流");
   // 镜 4
   b.truth = word(4, "真值");
@@ -62,113 +64,98 @@ function prepareIntro() {
   BI = b;
 }
 
-// ---------- 镜 1、2：格子和“销量 = ?” ----------
+// ---------- 镜 1：市场 ----------
+// 六个销量档各占多少游戏（v_market），柱子下面列出要找规律的三个维度
+
+function drawMarketGoal(ctx, t) {
+  if (!visible(1, t)) return;
+  const exit = exitOf(1, t);
+  withExit(ctx, exit, () => {
+    const bw = 120;
+    const gap = 34;
+    const total = 6 * bw + 5 * gap;
+    const x0 = W / 2 - total / 2;
+    const base = 640;
+    riseSegs(ctx, [disp("市场", 60)], W / 2, 200, ramp(t, BI.bars, BI.bars + 0.45), 0, "center");
+    FACTS.tiers.forEach((tier, i) => {
+      const at = BI.bars + 0.2 + i * 0.09;
+      const p = ease.outQuint(ramp(t, at, at + 0.6));
+      if (p <= 0) return;
+      const h = tier.games * 560 * p;
+      ctx.save();
+      ctx.fillStyle = COLOR.ink;
+      ctx.globalAlpha = 0.8;
+      ctx.fillRect(x0 + i * (bw + gap), base - h, bw, h);
+      ctx.restore();
+      riseSegs(ctx, [cjk(tier.name, 20, COLOR.dim)], x0 + i * (bw + gap) + bw / 2, base + 38, ramp(t, at + 0.1, at + 0.5), 0, "center");
+    });
+    growLine(ctx, [[x0 - 20, base], [x0 + total + 20, base]], ease.outQuint(ramp(t, BI.bars + 0.1, BI.bars + 0.7)), { color: COLOR.ink, width: 2 });
+    riseSegs(ctx, [cjk("销量", 22, COLOR.dim)], x0 + total + 34, base + 8, ramp(t, BI.bars + 0.5, BI.bars + 0.9));
+    // 三个维度，每个后面一个朱红问号：要找的规律
+    ["价格", "类型", "上架时间"].forEach((d, i) => {
+      const at = BI.dims[i];
+      const x = W / 2 + (i - 1) * 300;
+      riseSegs(ctx, [disp(d, 44), disp(" ?", 44, COLOR.acc)], x, 790, ramp(t, at - 0.05, at + 0.35), 0, "center");
+    });
+  });
+}
+
+// ---------- 镜 2：每款的销量都不知道 ----------
 
 function drawGrid(ctx, t) {
-  if (t >= s1(2) + 0.4) return;
-  // 镜 1：格子从左往右扫出来；念到“官方不公开”压淡，给公式让位；镜 2 念到“单款”时整片收掉
+  if (!visible(2, t)) return;
+  // 格子从左往右扫出来；念到“官方不公开”压淡，给“销量 = ?”让位
   const sweep = ramp(t, BI.grid, BI.grid + 1.6);
   const dimP = ease.inOutCubic(ramp(t, BI.q - 0.2, BI.q + 0.4));
-  const gone = ease.inCubic(ramp(t, BI.single - 0.3, BI.single + 0.3));
+  const gone = exitOf(2, t);
   if (sweep <= 0 || gone >= 1) return;
   ctx.save();
   ctx.fillStyle = COLOR.ink;
   for (const c of CELLS) {
     const p = ramp(sweep, c.order * 0.8, c.order * 0.8 + 0.2);
     if (p <= 0) continue;
-    ctx.globalAlpha = (0.55 - 0.4 * dimP) * p * (1 - gone);
+    ctx.globalAlpha = (0.55 - 0.4 * dimP) * p * (1 - ease.inCubic(gone));
     ctx.fillRect(c.x, c.y, GRID.size, GRID.size);
   }
   ctx.restore();
   const y = GRID.y + GRID.rows * GRID.pitch + 56;
   const right = GRID.x + GRID.cols * GRID.pitch;
   riseSegs(ctx, numUnit(rolled(FACTS.games, ramp(t, BI.grid, BI.grid + 1.6)), "款", 40, COLOR.dim), right, y, ramp(t, BI.grid, BI.grid + 0.3), gone, "right");
+  // 念到“每款游戏”：随手点亮几格，每格一个问号——每款都要一个销量
+  const pick = [1203, 4410, 7790, 10100, 2650, 9020];
+  pick.forEach((idx, k) => {
+    const c = CELLS[idx];
+    const at = BI.each + k * 0.12;
+    const p = ramp(t, at, at + 0.3) * (1 - dimP);
+    if (p <= 0) return;
+    const s = 26 * spring(t - at, 2.4, 0.5);
+    ctx.save();
+    ctx.globalAlpha = p * (1 - gone);
+    ctx.fillStyle = COLOR.acc;
+    ctx.fillRect(c.x + 3 - s / 2, c.y + 3 - s / 2, s, s);
+    ctx.restore();
+    riseSegs(ctx, [disp("?", 20, COLOR.bgTop)], c.x + 3, c.y + 10, ramp(t, at + 0.1, at + 0.35), dimP, "center");
+  });
 }
 
-// “销量 = ?”：镜 1 压在格子中间，镜 2 缩小移到上面，成为两支的根
+// “销量 = ?”：念到“不公开”时砸在格子中间
 function drawQuestion(ctx, t) {
-  if (t < BI.q || t >= s1(2) + 0.4) return;
-  const move = ease.inOutCubic(ramp(t, BI.single - 0.5, BI.single + 0.2));
+  if (t < BI.q || !visible(2, t)) return;
   const x = W / 2;
-  const y = lerp(H / 2 + 30, 250, move);
-  const size = lerp(120, 64, move);
-  const exit = exitOf(2, t);
-  withExit(ctx, exit, () => {
+  const y = H / 2 + 30;
+  const size = 120;
+  withExit(ctx, exitOf(2, t), () => {
     const pop = spring(t - BI.q - 0.25, 2.2, 0.45);
     const segs = [disp("销量 = ", size)];
     const w = measureSegs(ctx, segs);
     setFont(ctx, FONT.display, size, 700);
     const qw = ctx.measureText("?").width;
     riseSegs(ctx, segs, x - (w + qw) / 2, y, ramp(t, BI.q, BI.q + 0.45));
-    // 问号朱红，弹一下落定
     if (pop > 0) {
       ctx.save();
       ctx.translate(x + (w - qw) / 2 + qw / 2, y - size * 0.35);
       ctx.scale(pop, pop);
       drawSegs(ctx, [disp("?", size, COLOR.acc)], -qw / 2, size * 0.35);
-      ctx.restore();
-    }
-  });
-}
-
-// 镜 2：两支
-function drawBranches(ctx, t) {
-  if (!visible(2, t)) return;
-  const exit = exitOf(2, t);
-  withExit(ctx, exit, () => {
-    const root = [W / 2, 290];
-    const L = [520, 430];
-    const R = [1400, 430];
-    // 从根往两边长出两条折线
-    growLine(ctx, [root, [root[0], 340], [L[0], 340], L], ease.outQuint(ramp(t, BI.single, BI.single + 0.6)), { color: COLOR.dim, width: 2 });
-    growLine(ctx, [root, [root[0], 340], [R[0], 340], R], ease.outQuint(ramp(t, BI.market, BI.market + 0.6)), { color: COLOR.dim, width: 2 });
-
-    // 左支：一款游戏，一个格子，问号变成一个估计数
-    const a = BI.single + 0.35;
-    const box = ease.outQuint(ramp(t, a, a + 0.5));
-    if (box > 0) {
-      const s = 150 * spring(t - a, 2.0, 0.55);
-      ctx.save();
-      ctx.fillStyle = COLOR.acc;
-      ctx.globalAlpha = 0.9;
-      ctx.fillRect(L[0] - s / 2, 560 - s / 2, s, s);
-      ctx.restore();
-      riseSegs(ctx, [disp("?", 72, COLOR.bgTop)], L[0], 585, ramp(t, a + 0.25, a + 0.6), 0, "center");
-    }
-    riseSegs(ctx, [disp("预测", 52)], L[0], 760, ramp(t, a + 0.2, a + 0.6), 0, "center");
-    riseSegs(ctx, [cjk("单款", 28, COLOR.dim)], L[0], 812, ramp(t, a + 0.3, a + 0.7), 0, "center");
-
-    // 右支：整个市场，六个销量档各占多少游戏
-    const m = BI.market + 0.35;
-    const x0 = 1130;
-    const bw = 70;
-    const gap = 22;
-    const base = 680;
-    FACTS.tiers.forEach((tier, i) => {
-      const at = m + i * 0.08;
-      const p = ease.outQuint(ramp(t, at, at + 0.55));
-      if (p <= 0) return;
-      const h = tier.games * 400 * p;
-      ctx.save();
-      ctx.fillStyle = i === 5 ? COLOR.acc : COLOR.ink;
-      ctx.globalAlpha = i === 5 ? 0.9 : 0.78;
-      ctx.fillRect(x0 + i * (bw + gap), base - h, bw, h);
-      ctx.restore();
-    });
-    growLine(ctx, [[x0 - 16, base], [x0 + 6 * (bw + gap) - gap + 16, base]], ease.outQuint(ramp(t, m, m + 0.5)), { color: COLOR.ink, width: 2 });
-    riseSegs(ctx, [disp("分析", 52)], R[0], 760, ramp(t, m + 0.2, m + 0.6), 0, "center");
-    riseSegs(ctx, [cjk("市场", 28, COLOR.dim)], R[0], 812, ramp(t, m + 0.3, m + 0.7), 0, "center");
-    // 念到“价格、类型、上架时间”时，市场下面列出三个维度
-    ["价格", "类型", "上架时间"].forEach((d, i) => {
-      const at = BI.dims + i * 0.35;
-      riseSegs(ctx, [cjk(d, 24, COLOR.ink)], R[0] - 150 + i * 150, 880, ramp(t, at, at + 0.4), 0, "center");
-    });
-    const sep = ramp(t, BI.dims, BI.dims + 0.6);
-    if (sep > 0) {
-      ctx.save();
-      ctx.fillStyle = COLOR.line;
-      ctx.fillRect(R[0] - 75 - 1, 858, 2, 28 * sep);
-      ctx.fillRect(R[0] + 75 - 1, 858, 2, 28 * sep);
       ctx.restore();
     }
   });
@@ -209,6 +196,8 @@ function drawRoadmap(ctx, t) {
         growArrow(ctx, [[prev.x + 130, NODE_Y - 18], [nd.x - 130, NODE_Y - 18]], ramp(t, at - 0.35, at + 0.1), { color: COLOR.dim, width: 2 });
       }
     });
+    // 念到“估算每款游戏的销量”：建模预测下面亮出朱红的“销量”，接上镜 2 的问号
+    riseSegs(ctx, [disp("销量", 34, COLOR.acc)], NODES[1].x, NODE_Y + 120, ramp(t, BI.sales + 0.3, BI.sales + 0.7), 0, "center");
     // 回路：查询 → 数仓，从下面绕回来，朱红
     const q = NODES[3];
     const d = NODES[2];
@@ -563,9 +552,9 @@ function drawRules(ctx, t) {
 }
 
 function drawIntro(ctx, chart, t) {
+  drawMarketGoal(ctx, t);
   drawGrid(ctx, t);
   drawQuestion(ctx, t);
-  drawBranches(ctx, t);
   drawRoadmap(ctx, t);
   drawSources(ctx, t);
   drawTimeline(ctx, t);
