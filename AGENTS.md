@@ -20,7 +20,7 @@
 - `main` 只放能跑通的稳定版本，改动在分支上做，完成后合并。
 - 分支名：`类型/简述`，小写加连字符，类型同提交类型。
 - 推送前先跑 `pytest`；不强推 `main`。
-- 远程名用 `origin`（暂时没有，改造好后再加）。
+- 远程名用 `origin`，指向 GitHub 的 `plmnbvcxz46/steam-etl-warehouse`。
 
 ## 健壮性
 

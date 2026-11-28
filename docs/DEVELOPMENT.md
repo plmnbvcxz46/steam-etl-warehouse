@@ -130,7 +130,7 @@ flowchart LR
 
 `python -m web` 启动，浏览器打开 `http://127.0.0.1:5000`。Flask 一个文件（`web/app.py`），页面分三个文件：`web/templates/index.html`、`web/static/style.css`、`web/static/app.js`。页面设计见 `web/DESIGN.md`。
 
-首页往下拉是市场看板：水位降到底部，水上露出 FineBI 的 7 张图。现在先放截图（`web/static/bi/`，从 `docs/img/` 复制），之后换成嵌入 FineBI 仪表板（要 FineBI 开着、仪表板开免登录的公开链接）。
+首页往下拉是市场看板：水位降到底部，水上露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 4 节）。图由 `python -m web.charts` 从 MySQL 的视图读数，用 matplotlib 画成 SVG，放在 `web/static/bi/`；数仓重新装载、或者现场查询过新游戏后，重跑一次就更新（约 1 分钟，主要花在 `v_playtime`）。
 
 | 接口 | 做什么 | 读写 |
 | --- | --- | --- |
