@@ -25,7 +25,6 @@ function prepareIntro() {
   b.dims = [word(1, "价格"), word(1, "类型"), word(1, "上架时间")];
   // 镜 2
   b.grid = s0(2) + 0.2;
-  b.each = word(2, "每款游戏");
   b.q = word(2, "官方不公开");
   // 镜 3
   b.crawl = word(3, "爬取");
@@ -91,11 +90,11 @@ function drawMarketGoal(ctx, t) {
     });
     growLine(ctx, [[x0 - 20, base], [x0 + total + 20, base]], ease.outQuint(ramp(t, BI.bars + 0.1, BI.bars + 0.7)), { color: COLOR.ink, width: 2 });
     riseSegs(ctx, [cjk("销量", 22, COLOR.dim)], x0 + total + 34, base + 8, ramp(t, BI.bars + 0.5, BI.bars + 0.9));
-    // 三个维度，每个后面一个朱红问号：要找的规律
+    // 要找规律的三个维度
     ["价格", "类型", "上架时间"].forEach((d, i) => {
       const at = BI.dims[i];
       const x = W / 2 + (i - 1) * 300;
-      riseSegs(ctx, [disp(d, 44), disp(" ?", 44, COLOR.acc)], x, 790, ramp(t, at - 0.05, at + 0.35), 0, "center");
+      riseSegs(ctx, [disp(d, 44)], x, 790, ramp(t, at - 0.05, at + 0.35), 0, "center");
     });
   });
 }
@@ -104,7 +103,7 @@ function drawMarketGoal(ctx, t) {
 
 function drawGrid(ctx, t) {
   if (!visible(2, t)) return;
-  // 格子从左往右扫出来；念到“官方不公开”压淡，给“销量 = ?”让位
+  // 格子从左往右扫出来；念到“官方不公开”压淡，给中间的字让位
   const sweep = ramp(t, BI.grid, BI.grid + 1.6);
   const dimP = ease.inOutCubic(ramp(t, BI.q - 0.2, BI.q + 0.4));
   const gone = exitOf(2, t);
@@ -121,43 +120,14 @@ function drawGrid(ctx, t) {
   const y = GRID.y + GRID.rows * GRID.pitch + 56;
   const right = GRID.x + GRID.cols * GRID.pitch;
   riseSegs(ctx, numUnit(rolled(FACTS.games, ramp(t, BI.grid, BI.grid + 1.6)), "款", 40, COLOR.dim), right, y, ramp(t, BI.grid, BI.grid + 0.3), gone, "right");
-  // 念到“每款游戏”：随手点亮几格，每格一个问号——每款都要一个销量
-  const pick = [1203, 4410, 7790, 10100, 2650, 9020];
-  pick.forEach((idx, k) => {
-    const c = CELLS[idx];
-    const at = BI.each + k * 0.12;
-    const p = ramp(t, at, at + 0.3) * (1 - dimP);
-    if (p <= 0) return;
-    const s = 26 * spring(t - at, 2.4, 0.5);
-    ctx.save();
-    ctx.globalAlpha = p * (1 - gone);
-    ctx.fillStyle = COLOR.acc;
-    ctx.fillRect(c.x + 3 - s / 2, c.y + 3 - s / 2, s, s);
-    ctx.restore();
-    riseSegs(ctx, [disp("?", 20, COLOR.bgTop)], c.x + 3, c.y + 10, ramp(t, at + 0.1, at + 0.35), dimP, "center");
-  });
 }
 
-// “销量 = ?”：念到“不公开”时砸在格子中间
+// 念到“不公开”：格子压淡，中间平平地升起“销量”和“不公开”
 function drawQuestion(ctx, t) {
-  if (t < BI.q || !visible(2, t)) return;
-  const x = W / 2;
-  const y = H / 2 + 30;
-  const size = 120;
+  if (t < BI.q - 0.1 || !visible(2, t)) return;
   withExit(ctx, exitOf(2, t), () => {
-    const pop = spring(t - BI.q - 0.25, 2.2, 0.45);
-    const segs = [disp("销量 = ", size)];
-    const w = measureSegs(ctx, segs);
-    setFont(ctx, FONT.display, size, 700);
-    const qw = ctx.measureText("?").width;
-    riseSegs(ctx, segs, x - (w + qw) / 2, y, ramp(t, BI.q, BI.q + 0.45));
-    if (pop > 0) {
-      ctx.save();
-      ctx.translate(x + (w - qw) / 2 + qw / 2, y - size * 0.35);
-      ctx.scale(pop, pop);
-      drawSegs(ctx, [disp("?", size, COLOR.acc)], -qw / 2, size * 0.35);
-      ctx.restore();
-    }
+    riseSegs(ctx, [disp("销量", 96)], W / 2, H / 2 + 10, ramp(t, BI.q, BI.q + 0.6), 0, "center");
+    riseSegs(ctx, [cjk("不公开", 40, COLOR.dim)], W / 2, H / 2 + 90, ramp(t, BI.q + 0.3, BI.q + 0.9), 0, "center");
   });
 }
 
@@ -196,7 +166,7 @@ function drawRoadmap(ctx, t) {
         growArrow(ctx, [[prev.x + 130, NODE_Y - 18], [nd.x - 130, NODE_Y - 18]], ramp(t, at - 0.35, at + 0.1), { color: COLOR.dim, width: 2 });
       }
     });
-    // 念到“估算每款游戏的销量”：建模预测下面亮出朱红的“销量”，接上镜 2 的问号
+    // 念到“估算每款游戏的销量”：建模预测下面写上“销量”
     riseSegs(ctx, [disp("销量", 34, COLOR.acc)], NODES[1].x, NODE_Y + 120, ramp(t, BI.sales + 0.3, BI.sales + 0.7), 0, "center");
     // 回路：查询 → 数仓，从下面绕回来，朱红
     const q = NODES[3];
