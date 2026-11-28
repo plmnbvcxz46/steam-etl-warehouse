@@ -775,6 +775,7 @@ function enterMkt() {
   R.style.setProperty('--wl', WLM + 'px');
   home.inert = true; mkt.inert = false; mkt.scrollTop = 0;
   q.blur(); bump(W * .5, 3);
+  if (window.Board) Board.show();  // board.js：取最新数据、画图
 }
 $('#mktBtn').addEventListener('click', () => { if (mode === 'mkt') goHome(); else enterMkt(); });
 /* 和详情页一样“往下拉”：首页往下拉，水沉下去露出看板；看板里往上推，水升回首页 */

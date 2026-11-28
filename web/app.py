@@ -32,6 +32,7 @@ from common.paths import DB_PATH, FROZEN_MODEL_PATH, PROJECT_ROOT
 from pipeline.review_counts import LANGUAGES
 from query.__main__ import confidence_label, estimate_parts
 from warehouse.load import connect_mysql
+from web import board
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,12 @@ def market():
         i = math.floor((math.log10(max(v, 10)) - BIN_LO) / BIN_STEP)
         bins[min(max(i, 0), N_BINS - 1)] += 1
     return jsonify(bins=bins, median=float(np.median(sales)) if sales else 0, total=len(sales))
+
+
+@app.get("/api/board")
+def market_board():
+    """首页下拉的市场看板 7 张图的数据（web/board.py），每次现场查询后在后台重算。"""
+    return jsonify(board.current())
 
 
 # ---------------------------------------------------------------- 搜索
@@ -263,6 +270,7 @@ def run_job(appid):
                 job.update(state="error", error=reason)
                 return
         job.update(step=len(STEPS), state="done")
+        board.refresh_in_background()  # 这款进了 v_market，看板跟着重算
     except Exception as error:
         logger.exception("现场查询 %s 出错", appid)
         job.update(state="error", error=f"{type(error).__name__}: {error}")
@@ -338,4 +346,5 @@ def feedback():
 
 def main():
     setup_logging("web.log")
+    board.refresh_in_background()
     app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
