@@ -1,5 +1,5 @@
 // 把 docs/diagrams/ 下的图渲染成 PNG（2 倍清晰度），给报告和 PPT 用。
-// 用法（在仓库根目录）：node docs/diagrams/render.js dataflow 数据流向图
+// 用法（在仓库根目录）：node docs/diagrams/render.js architecture 架构图
 const path = require('path');
 const { chromium } = require('playwright');
 

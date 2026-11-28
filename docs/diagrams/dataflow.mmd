@@ -1,0 +1,73 @@
+%% 数据流向图。导出 PNG（在仓库根目录）：
+%% npx -p @mermaid-js/mermaid-cli mmdc -i docs/diagrams/dataflow.mmd -o docs/diagrams/数据流向图.png -w 2000 -s 2 -b white
+flowchart TB
+    subgraph S1["阶段一：采集（crawler/）"]
+        direction LR
+        T1["Ars 2018 玩家数表<br/>Gamalytic 对照表<br/>手填真值 CSV"] -->|真值入库| A1["采集名单<br/>（游戏, 截止日）"]
+        A1 -->|"训练 2018-07-01<br/>校准 公布日<br/>查询 当天"| A2{"多路并行<br/>按站点限速"}
+        A2 --> B1["商店信息、标签名<br/>Steam 批量接口"] --> B2["评测抽样<br/>上架到截止日切 5 段"]
+        A2 --> B3["ITAD 编号"] --> B4["价格历史<br/>IsThereAnyDeal"]
+        A2 --> B5["月度在线<br/>SteamCharts 网页"]
+        A2 --> B6["评测数<br/>15 个口径"]
+        B2 & B4 & B5 & B6 --> R1[("raw_* 14 张<br/>raw_crawl_log 断点续采")]
+    end
+
+    subgraph S2["阶段二：清洗与样本（pipeline/）"]
+        direction LR
+        R2[("raw_*")] --> C1["games<br/>只留游戏 · 上架日取最早"]
+        R2 --> C2["prices<br/>变动点切成时间段"]
+        R2 --> C3["review_counts<br/>15 口径合一行"]
+        R2 --> C4["charts<br/>月度玩家小时"]
+        R2 --> C5["sales_truth<br/>三份真值合并"]
+        C1 & C2 & C3 & C4 & C5 --> C6["samples<br/>一款游戏 × 一个截止日一行"]
+        C6 -->|过滤规则都记日志| C7[("cleaned_samples")]
+        C7 --> D1{"样本划分"}
+        D1 -->|评测 ≥ 10 条| D2["训练集"]
+        D1 --> D3["校准集"]
+        D1 --> D4["查询"]
+    end
+
+    subgraph S3["阶段三：建模与检验（analysis/）"]
+        direction LR
+        M0["训练集"] --> M1["信号 A<br/>梯度提升树估 ln k"]
+        M0 --> M2["对照<br/>固定倍数 · 线性回归"]
+        M0 --> M3["信号 B<br/>在线玩家小时 ÷ 人均时长"]
+        M1 & M2 & M3 --> M9["五折交叉验证<br/>估对比例 · 误差"]
+        M9 --> M4[("result_cv_*")]
+        M4 --> M8["viz/ 图表"]
+        M1 & M3 --> M5["融合<br/>按评测数分档加权"]
+        M5 --> M6["校准<br/>校准集 · 留一法 · 80% 区间"]
+        M6 --> M7[("冻结模型<br/>frozen.joblib")]
+    end
+
+    subgraph S4["阶段四：装载入仓（warehouse/）"]
+        direction LR
+        W0[("SQLite<br/>steam.db")] -->|抽取| W1["宽表拆分<br/>中心 + 3 张汇总"]
+        W0 -->|抽取| W2["维度 2 张<br/>明细 3 张"]
+        W1 & W2 --> W3["一表一事务装载<br/>对不上外键不装、记原因"]
+        W3 --> W4[("MySQL steam_dw<br/>11 张表 · 362 万行")]
+        W3 -->|每表一行| W5[("etl_log")]
+        W4 --> W6["建视图<br/>v_* 5 个"]
+    end
+
+    subgraph S5["阶段五：分析展示"]
+        direction LR
+        V0["v_market 等视图"] --> V1["FineBI 看板<br/>7 张图"]
+        V0 --> V2["网页市场看板<br/>ECharts 7 张图"]
+    end
+
+    subgraph S6["阶段六：网页应用（web/）"]
+        direction LR
+        U1["搜索<br/>数仓 + Steam 商店搜索"] --> U2{"MySQL 里有<br/>今天的样本？"}
+        U2 -->|有| U4["结果 5 页<br/>估算 · 历史 · 模型 · 销量 · 反馈"]
+        U2 -->|没有| U3["现场查询 约 10 秒<br/>清旧 → 采这一款 → 清洗 → 装载"]
+        U3 --> U4
+        U4 -->|套冻结模型| U5[("fact_estimate")]
+        U4 --> U6["提交反馈<br/>fact_feedback 待核实"]
+        U6 --> U7{"管理员审核"}
+        U7 -->|采纳| U8["MySQL 事务<br/>fact_sales 写真值"]
+        U7 -->|驳回| U9["只改状态"]
+        U8 --> U10["回流<br/>raw_truth_manual + 手填 CSV<br/>记 etl_log · 看板重算"]
+    end
+
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6
