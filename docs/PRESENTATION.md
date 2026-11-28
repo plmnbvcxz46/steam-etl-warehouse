@@ -624,42 +624,165 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ## 5. 现场查询
 
-在网页上搜一款游戏、点开它，后台会发生下面这些事。页面每 1.5 秒问一次进度，进度条分三步：采集与清洗、装进数仓、估算。
+在网页上点开一款游戏，后台会把这一款现场走一遍 ETL：采集（E）、清洗（T）、装载（L），最后估算。下面用 11-28 查 Stardew Valley（appid 413150）这次做例子，整趟约 10 秒。
+
+### 5.1 总览
 
 ```mermaid
 flowchart TB
-    U["点开一款游戏"] --> G{"MySQL 里有它<br/>今天的 query 样本？"}
+    U["点开一款游戏"] --> G{"① MySQL 里有它<br/>今天的 query 样本？"}
     G -- 有 --> R
-    G -- 没有 --> C0["① 清掉这款旧的查询数据<br/>记下（这款, 今天）"]
-    subgraph P["② 5 路同时采集，写进 SQLite 的 raw 表"]
-        L1["商店信息"] --> L1b["评测抽样"]
-        L2["标签名单"]
-        L3["ITAD 编号"] --> L3b["价格历史"]
-        L4["月度在线"]
-        L5["评测数"]
-    end
-    C0 --> L1 & L2 & L3 & L4 & L5
-    L1b & L2 & L3b & L4 & L5 --> CL["③ 只清洗这一款<br/>raw → cleaned"]
-    CL --> LD["④ 只装这一款<br/>SQLite → MySQL"]
-    LD --> R["⑤ 打开结果页<br/>套冻结模型估算"]
+    G -- 没有 --> C0["② 清掉这款旧的查询数据<br/>记下（这款, 今天）"]
+    C0 --> E["③ 采集：5 路同时联网<br/>写 SQLite 的 raw 表"]
+    E --> T["④ 清洗：只重算这一款<br/>raw → cleaned → 样本行"]
+    T --> L["⑤ 装载：只装这一款<br/>SQLite → MySQL 9 张表"]
+    L --> R["⑥ 打开结果页<br/>套冻结模型估算，写回估算"]
     classDef db fill:#bcd6ff,stroke:#1f5fbf
-    class G,LD,R db
+    class G,L,R db
 ```
 
-| 步骤 | 做什么 | 碰哪些表 | 用时 |
-|---|---|---|---|
-| ⓪ 先查 MySQL | 找这款今天的 `query` 样本，有就直接跳到 ⑤ | 读 `dim_game`、`fact_sales` | 不到 1 秒 |
-| ① 清旧数据 | 一款游戏只留一个 `query` 样本：清掉以前查询留下的评测数、评测抽样和采集记录，再记下这一次 | SQLite：`raw_query_targets`、`raw_review_counts`、`raw_review_windows`、`raw_reviews`、`raw_crawl_log` | 瞬间 |
-| ② 采集 | 5 路同时联网。评测抽样要用商店信息里的上架时间，价格历史要先换到 ITAD 编号，这两处在同一路里先后跑；同一个网站的请求所有线程一起排队限速 | SQLite：`raw_store_items`、`raw_store_tags`、`raw_tag_names`、`raw_itad_ids`、`raw_price_history`、`raw_charts_monthly`、`raw_review_counts`、`raw_review_windows`、`raw_reviews` | 约 7 秒 |
-| ③ 清洗 | 只重算这一款：各 cleaned 表删掉这一款的行再写，最后算出它的样本行（特征） | SQLite：`cleaned_games`、`cleaned_prices`、`cleaned_review_counts`、`cleaned_charts_monthly`、`cleaned_samples` | 不到 1 秒 |
-| ④ 装载 | 删掉这款被覆盖的旧样本（连同评测、汇总、估算），再把这一款装进 9 张表；一张表一个事务，每张记一行日志 | MySQL：维度、中心、汇总、明细共 9 张表，`etl_log` | 约 1 秒 |
-| ⑤ 估算 | 读出这款的数据画页面，套冻结模型算估计值和区间；第一次打开时把估算写进数仓，一个事务 | MySQL：读游戏、标签、中心、2 张汇总、价格历史、月度在线共 7 张表，写 `fact_sales.estimate`、`fact_estimate`；SQLite：读 `cleaned_samples` 的模型输入 | 不到 1 秒 |
+| 步骤 | 在哪 | 用时 |
+|---|---|---|
+| ① 先查 MySQL | MySQL | 不到 1 秒 |
+| ② 清旧数据 | SQLite | 瞬间 |
+| ③ 采集 | 联网 → SQLite | 约 7 秒 |
+| ④ 清洗 | SQLite | 不到 1 秒 |
+| ⑤ 装载 | SQLite → MySQL | 约 1 秒 |
+| ⑥ 估算 | MySQL、SQLite | 不到 1 秒 |
+
+页面每 1.5 秒问一次后台走到哪了，进度条分三格：采集与清洗（②③④）、装进数仓（⑤）、估算（⑥）。
 
 **图上能读出什么**
 
-- 只有 ② 要联网，其余都在本机。
-- ①③④ 都只动这一款：装载写约 1800 行，不再整库重写 360 万行。
-- 一款游戏只留一个 `query` 样本，截止日就是采集那天；隔天再点就重查，覆盖旧的。反馈挂在游戏上，不跟着样本删。
-- 估算写进 `fact_sales` 以后，`v_market` 现查就带上了它，看板刷新就能看到，不用重新装载。
+- 只有 ③ 要联网，其余都在本机。
+- ②④⑤ 都只动这一款：装载写约 1800 行，不再整库重写 360 万行。
+- 隔天再点同一款，① 查不到今天的样本，就重走一遍，把旧样本覆盖掉。
 
-**结论**：点一次查询，就是一次只针对一款游戏的 ETL：采集（E）、清洗（T）、装载（L）各走一遍，整趟约 10 秒。最早三步都是整库重跑，要 4.5 分钟。
+### 5.2 先查 MySQL
+
+网页拿 appid 去 MySQL 找这款今天的 `query` 样本：`dim_game` 连 `fact_sales`，条件是 `split = 'query'`、截止日是今天（UTC）。
+
+- 找到了：直接跳到 ⑥ 画页面。
+- 没找到，或者找到的是以前的：后台开一个线程跑 ②–⑤，跑完再走 ⑥。
+
+### 5.3 清掉旧的查询数据
+
+一款游戏只留一个 `query` 样本，截止日就是采集那天。所以采之前，先在 SQLite 里清掉这款以前查询留下的东西：
+
+| 表 | 清什么 |
+|---|---|
+| `raw_query_targets` | 这款以前的查询记录，清完记一行（413150, 2026-11-28） |
+| `raw_review_counts`、`raw_review_windows`、`raw_reviews` | 这款在以前查询日期下的评测数和评测抽样 |
+| `raw_crawl_log` | 上面这些的采集记录，以及商店信息、价格历史、月度在线的"采过了"标记，不清就会被跳过、不重采 |
+
+有一个例外：某个日期正好也是这款 train 或 calib 样本的截止日，那天的评测是它们的，不清。
+
+### 5.4 采集（E）
+
+5 路线程同时联网，每路各开一个 SQLite 连接。只有两处有先后，放在同一路里按顺序跑：评测抽样要用商店信息里的上架时间，价格历史要先把 appid 换成 ITAD 的编号。
+
+```mermaid
+flowchart LR
+    subgraph L1["第 1 路"]
+        A1["商店信息"] --> A2["评测抽样"]
+    end
+    subgraph L2["第 2 路"]
+        B1["标签名单"]
+    end
+    subgraph L3["第 3 路"]
+        C1["ITAD 编号"] --> C2["价格历史"]
+    end
+    subgraph L4["第 4 路"]
+        D1["月度在线"]
+    end
+    subgraph L5["第 5 路"]
+        E1["评测数"]
+    end
+```
+
+| 采什么 | 从哪 | 发几次请求 | 写进哪张表、怎么写 | Stardew 这次 |
+|---|---|---|---|---|
+| 商店信息 | Steam 商店 | 1 | `raw_store_items` 有就替换；`raw_store_tags` 删这款再插 | 1 行、20 个标签 |
+| 标签名单 | Steam 商店 | 1 | `raw_tag_names` 整张替换（全站的标签编号和英文名） | 446 个标签 |
+| ITAD 编号 | IsThereAnyDeal | 1（已有就跳过） | `raw_itad_ids` 有就替换 | 1 行 |
+| 价格历史 | IsThereAnyDeal | 1 | `raw_price_history` 删这款再插，一次价格变动一行 | 121 行 |
+| 月度在线 | SteamCharts | 1 | `raw_charts_monthly` 删这款再插，一个月一行 | 131 个月 |
+| 评测数 | Steam 评测接口 | 15（全部、Steam 内购买、13 种语言各一次） | `raw_review_counts`，（这款, 今天, 口径）一行 | 15 行 |
+| 评测抽样 | Steam 评测接口 | 5（上架到今天切成 5 段，每段抽最多 100 条） | `raw_review_windows` 记每段一共多少条，`raw_reviews` 记抽到的每条 | 5 段、500 条 |
+
+每发完一次请求，`raw_crawl_log` 记一行结局，中断了重跑能接着来。同一个网站的请求，所有线程一起排队限速，并行不会把网站压垮。最慢的一路是评测数：15 次请求，4 路同时发。
+
+### 5.5 清洗（T）
+
+`python -m pipeline --appid 413150`：6 个清洗脚本依次跑，每个都只读这一款的 raw 行，cleaned 表里删掉这一款的行再写。各款游戏的清洗互不依赖，所以结果和全量重建后这一款的行完全一样（拿真实库对过 5 款，6 张 cleaned 表逐行无差异）。
+
+```mermaid
+flowchart LR
+    R1["raw_store_items<br/>raw_store_tags<br/>raw_tag_names"] --> G["cleaned_games"]
+    R2["raw_price_history"] --> P["cleaned_prices"]
+    R3["raw_review_counts"] --> RC["cleaned_review_counts"]
+    R4["raw_charts_monthly"] --> C["cleaned_charts_monthly"]
+    R5["raw_reviews<br/>raw_review_windows"] --> S
+    G & P & RC & C --> S["cleaned_samples<br/>一款游戏 × 一个截止日一行"]
+    Q["raw_query_targets"] --> S
+```
+
+| 脚本 | 读 | 做什么 | 写 | Stardew 这次 |
+|---|---|---|---|---|
+| `games` | 商店信息、标签、抽到的评测 | 只留游戏，去掉 DLC、原声带；上架日取商店上架时刻、最早上架时刻、最早一条评测三者里最早的；标签按权重排好，去掉"抢先体验""免费"这类状态词，用 \| 连起来 | `cleaned_games` | 1 行：上架日 2016-02-26，20 个标签 |
+| `prices` | `raw_price_history` | 把"价格变动点"变成"时间段"：每段到下一次变动为止，最后一段到采集时刻为止。只切段，不删行 | `cleaned_prices` | 121 段 |
+| `review_counts` | `raw_review_counts` | 一个截止日的 15 个口径合成一行；评测数为 0 的不要 | `cleaned_review_counts` | 3 行（2018-07-01、2022-05-15、今天） |
+| `charts` | `raw_charts_monthly` | 每个月的玩家小时 = 平均在线人数 × 当月天数 × 24 | `cleaned_charts_monthly` | 131 行 |
+| `sales_truth` | 真值的 raw 表 | 和单款查询无关，`--appid` 时跳过 | — | — |
+| `samples.build` | 上面 4 张 cleaned 表、评测抽样、查询记录 | 这一款的每个截止日算一行特征，训练、校准、查询三组走同一段代码 | `cleaned_samples` | 3 行（train、calib、query 各一） |
+
+`cleaned_samples` 是模型唯一要读的表，Stardew 今天这一行（`query:413150:2026-11-28`）一共 32 列：
+
+| 一类 | 列 | 怎么算 | Stardew 今天 |
+|---|---|---|---|
+| 身份 | `sample_id`、`appid`、`cutoff_date`、`split` | 组别、appid、截止日拼成编号 | query、2026-11-28 |
+| 评测计数 | `total_reviews`、`positive_rate`、`steam_purchase_ratio`、14 列 `share_*` | 15 个口径的条数相除 | 105.4 万条评测，好评 98.5%，Steam 内购买 86.1%，英语 44.7%、简中 21.1% |
+| 评测抽样 | `playtime_median_hrs`、`sample_n` | 抽到的评测写评测时玩了多久，按 5 段各自的总数加权取中位数 | 中位 54.3 小时，499 条有时长 |
+| 商店信息 | `game_age_years`、`tags` | 上架日到截止日几年；标签照搬 | 上架 10.8 年 |
+| 价格 | `price_at_cutoff_usd`、`avg_price_usd`、3 列 `frac_time_cut*` | 截止日前的价格段：截止日原价、按天加权的实付价、折扣不低于 25%/50%/75% 的时间占比；ITAD 记错原价的一截改用前后的原价 | 原价 14.99，平均实付 14.38，降 25% 以上的时间 9.2% |
+| 在线人数 | `charts_total_hours` | 从第一条记录加到截止日前一个月的玩家小时，信号 B 用 | 约 29.9 亿小时 |
+| 答案 | `truth_value` | 查询没有答案，为空 | 空 |
+
+### 5.6 装载（L）
+
+`python -m warehouse --appid 413150`：从 SQLite 只读这一款，按外键顺序装进 MySQL，先维度、再中心、最后挂在下面的表。
+
+```mermaid
+flowchart LR
+    D["维度<br/>dim_game、dim_game_tag"] --> X["删掉被覆盖的<br/>旧 query 样本"] --> C["中心<br/>fact_sales"] --> S["汇总<br/>3 张 _summary"] --> M["明细<br/>价格、在线、评测"]
+```
+
+先删旧样本：MySQL 里这款原来的 `query` 样本（比如 11-27 那个），按外键顺序删掉它的评测（`fact_review`）、3 张汇总、`fact_estimate`，最后删 `fact_sales` 里那一行。反馈挂在游戏上，不删。
+
+| 表 | 来源 | 怎么写 | Stardew 这次 |
+|---|---|---|---|
+| `dim_game` | `cleaned_games` | 有就更新、没有就插入 | 1 行 |
+| `dim_game_tag` | `cleaned_games.tags` 按 \| 拆开 | 删这一款再插 | 20 行 |
+| `fact_sales` | `cleaned_samples` | 有就更新、没有就插入；`estimate` 不动，SQLite 里真值为空时不覆盖 MySQL 里已有的真值 | 3 行 |
+| `fact_review_summary` | `cleaned_samples` | 有就更新、没有就插入 | 3 行 |
+| `fact_language_summary` | `cleaned_samples` 的 14 列语言占比转成 14 行 | 同上 | 42 行 |
+| `fact_price_summary` | `cleaned_samples` | 同上 | 3 行 |
+| `fact_price_history` | `cleaned_prices` | 删这一款再插；同一时刻两段的留原价高的，最后一段标成当前段 | 121 行 |
+| `fact_players_monthly` | `cleaned_charts_monthly` | 删这一款再插 | 131 行 |
+| `fact_review` | `raw_reviews` | 删这一款再插，只装样本里那些截止日抽到的 | 1500 行 |
+
+- **一张表一个事务**：写完才提交，出错就回滚，这张表保持上一次的样子。
+- **每张表在 `etl_log` 记一行**：读了几行、写了几行、丢了几行、为什么丢。这次 9 张表共读 1824 行、写 1824 行、丢 0 行。
+- **不重建视图、不统计行数**：视图是现查的，新样本写进来自然就带上了。
+
+### 5.7 估算和写回
+
+装完以后，网页再查一次 MySQL，这回找到了今天的样本：
+
+1. **读数据**：从 MySQL 读这款的游戏名、标签、中心表、两张汇总、价格历史、月度在线，画历史页；模型要的 32 列从 SQLite 的 `cleaned_samples` 读（数仓里只装了分析和展示要的列）。
+2. **套冻结模型**：信号 A（树模型按特征估出的 k）和信号 B（在线总小时 ÷ 人均时长 ÷ 评测数）按评测数所在的档加权融合成 k，估计销量 = 评测数 × k。Stardew：105.4 万条评测 × k 56.7 ≈ **5976 万份**，80% 区间 3554 万～1.02 亿份，置信"高"。
+3. **写回数仓**：第一次打开时，在一个事务里把估计值写进 `fact_sales.estimate`，把区间、置信标签、两路信号写进 `fact_estimate`。
+
+写进 `fact_sales` 以后，`v_market` 现查就带上了它，市场看板刷新就能看到这款，不用重新装载。
+
+**结论**：点一次查询，就是一次只针对一款游戏的 ETL：采集只联网采这一款，清洗只重算这一款，装载只写这一款。整趟约 10 秒；最早三步都是整库重跑，要 4.5 分钟。
