@@ -100,12 +100,12 @@ body.res #search{transform:translate3d(-50%,-12vh,-900px);opacity:0;filter:blur(
 .field{position:absolute;left:0;right:0;bottom:12px;display:flex;align-items:stretch;gap:12px;padding:0 0 0 18px;background:transparent;transition:background-color .22s ease}
 .field:focus-within{background:rgba(16,32,46,.048)}
 #q{flex:1;min-width:0;appearance:none;-webkit-appearance:none;background:transparent;border:0;border-radius:0;margin:0;padding:11px 0;
-  font-family:var(--f-num);font-weight:500;font-size:32px;line-height:1.2;color:var(--ink);caret-color:var(--acc-dk)}
-#q::placeholder{color:var(--ink-3);font-family:var(--f-zh);font-weight:400;font-size:22px;letter-spacing:.12em}
+  font-family:var(--f-num);font-weight:500;font-size:24px;line-height:1.2;color:var(--ink);caret-color:var(--acc-dk)}
+#q::placeholder{color:var(--ink-3);font-family:var(--f-zh);font-weight:400;font-size:17px;letter-spacing:.12em}
 #q::-webkit-search-cancel-button{display:none}
 #q:focus-visible{outline:none}
 #q:disabled{color:var(--ink-2)}
-.go{flex:none;width:60px;display:grid;place-items:center;color:var(--ink);transition:background-color .2s ease,color .2s ease}
+.go{flex:none;width:52px;display:grid;place-items:center;color:var(--ink);transition:background-color .2s ease,color .2s ease}
 .field:focus-within .go:not(:disabled){background:var(--ink);color:var(--sky)}
 .go:hover:not(:disabled),.field:focus-within .go:hover:not(:disabled){background:var(--acc-dk);color:#fff}
 .go:disabled{color:var(--ink-3);cursor:default}
@@ -121,8 +121,8 @@ body.res #search{transform:translate3d(-50%,-12vh,-900px);opacity:0;filter:blur(
 #list li{animation:sink .6s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--d) * 40ms)}
 @keyframes sink{from{opacity:0;transform:translateY(-12px)}}
 .cand{position:relative;display:flex;width:100%;align-items:baseline;justify-content:space-between;gap:16px;padding:10px 18px;text-align:left;
-  color:var(--wi);font-family:var(--f-num);font-size:24px;font-weight:500;transition:background-color .15s ease,color .15s ease}
-.cand .ci{font-size:15px;font-weight:400;color:var(--wi-2);font-variant-numeric:tabular-nums}
+  color:var(--wi);font-family:var(--f-num);font-size:18px;font-weight:500;transition:background-color .15s ease,color .15s ease}
+.cand .ci{font-size:13px;font-weight:400;color:var(--wi-2);font-variant-numeric:tabular-nums}
 /* 选中：整行提亮加左侧白条，不用黄色（黄色只表示估算） */
 .cand::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--wi);opacity:0;transition:opacity .15s ease}
 .cand:hover,.cand:focus-visible{background:rgba(255,255,255,.12);outline:none}
