@@ -4,47 +4,18 @@
 <meta charset="utf-8">
 <title>架构图</title>
 <style>
-  html, body { margin: 0; background: #F5F7F9; }
+  html, body { margin: 0; background: #FFFFFF; }
   svg { display: block; font-family: "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif; }
-  .ttl { font-size: 26px; font-weight: 700; fill: #10202E; letter-spacing: .06em; }
-  .num { font-size: 13px; font-weight: 600; fill: #98A8B8; letter-spacing: .08em; }
-  .lname { font-size: 22px; font-weight: 700; fill: #10202E; }
-  .sub { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 12.5px; fill: #98A8B8; }
-  .mname { font-size: 17px; font-weight: 700; fill: #10202E; }
-  .mdet { font-size: 13.5px; fill: #4E6072; }
-  .code { font-family: "DejaVu Sans Mono", Consolas, monospace; }
-  .dk .num, .dk .sub { fill: rgba(255,255,255,.6); }
-  .dk .lname, .dk .mname { fill: #FFFFFF; }
-  .dk .mdet { fill: rgba(255,255,255,.8); }
-  .hd { font-size: 14px; font-weight: 600; fill: #4E6072; letter-spacing: .1em; }
-  .k { font-size: 14px; fill: #98A8B8; }
-  .v { font-size: 15px; fill: #10202E; }
+  .mono { font-family: "DejaVu Sans Mono", Consolas, monospace; }
 </style>
 </head>
 <body>
-<svg id="fig" width="1600" height="900" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg"></svg>
+<svg id="fig" width="1800" height="1252" viewBox="0 0 1800 1252" xmlns="http://www.w3.org/2000/svg"></svg>
 <script>
-// 分层从上往下画：应用在最上，数据源在最下
-const LAYERS = [
-  { n: "05", name: "应用", sub: "web/ · FineBI", style: "app", mods: [
-    ["FineBI 看板", "7 张图"], ["网页看板", "ECharts · 7 张图"], ["现场查询", "一款 · 约 10 秒"], ["反馈审核", "采纳 · 回流"] ] },
-  { n: "04", name: "数据仓库", sub: "warehouse/ · MySQL 8", style: "dw", mods: [
-    ["维度表", "dim_* 2 张"], ["事实表", "fact_* 9 张 · 362 万行"], ["视图", "v_* 5 个"], ["装载日志", "etl_log"] ] },
-  { n: "03", name: "建模", sub: "analysis/", style: "box", mods: [
-    ["信号 A", "梯度提升树"], ["信号 B", "在线人数推算"], ["融合与校准", "80% 区间"], ["冻结模型", "frozen.joblib"] ] },
-  { n: "02", name: "采集与清洗", sub: "crawler/ · pipeline/\nSQLite", style: "box", mods: [
-    ["采集", "5 路并行 · raw_* 14 张"], ["清洗", "cleaned_* 6 张"], ["样本宽表", "cleaned_samples"] ] },
-  { n: "01", name: "数据源", sub: "", style: "src", mods: [
-    ["Steam 商店", "商店信息 · 标签"], ["Steam 评测", "评测 · 评测数"], ["IsThereAnyDeal", "价格历史"], ["SteamCharts", "月度在线"], ["销量真值", "3 个来源"] ] },
-];
-const SIDE = [
-  ["技术栈", [["语言", "Python 3.11"], ["采集", "requests"], ["清洗", "pandas · NumPy"], ["建模", "scikit-learn"], ["存储", "SQLite · MySQL 8"], ["网页", "Flask · ECharts"], ["看板", "FineBI"], ["测试", "pytest · 126 个"]]],
-  ["特色", [["单款现场 ETL", ""], ["反馈审核回流", ""], ["一表一事务", ""], ["断点续采", ""], ["站点限速", ""]]],
-  ["公共", [["common/", "路径 · 时钟 · 日志"]]],
-];
-
 const svg = document.getElementById("fig");
 const NS = "http://www.w3.org/2000/svg";
+const INK = "#10202E", INK2 = "#4E6072", INK3 = "#98A8B8", HAIR = "#CDD8E2";
+
 function el(tag, attrs, text, parent = svg) {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -52,53 +23,217 @@ function el(tag, attrs, text, parent = svg) {
   parent.appendChild(e);
   return e;
 }
-
-el("text", { class: "ttl", x: 45, y: 58 }, "系统架构");
-el("defs", {}).innerHTML = '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#98A8B8"/></marker>';
-
-const X0 = 45, X1 = 1180, LABEL_W = 230, TOP = 96, H = 132, GAP = 24, PAD = 14, MGAP = 12;
-LAYERS.forEach((L, i) => {
-  const y = TOP + i * (H + GAP);
-  const g = el("g", { class: L.style === "dw" ? "dk" : "" });
-  const frame = { src: ["none", "#98A8B8", "5 4"], dw: ["#0E5C9A", "#0E5C9A", ""], app: ["#FFFFFF", "#0E5C9A", ""], box: ["#FFFFFF", "#10202E", ""] }[L.style];
-  el("rect", { x: X0, y, width: X1 - X0, height: H, fill: frame[0], stroke: frame[1], "stroke-width": 1.5, "stroke-dasharray": frame[2] }, null, g);
-  el("text", { class: "num", x: X0 + 18, y: y + 34 }, L.n, g);
-  el("text", { class: "lname", x: X0 + 18, y: y + 66 }, L.name, g);
-  L.sub.split("\n").forEach((line, k) => line && el("text", { class: "sub", x: X0 + 18, y: y + 92 + k * 18 }, line, g));
-  // 层内的模块：等宽小格
-  const mx0 = X0 + LABEL_W, mw = (X1 - PAD - mx0 - MGAP * (L.mods.length - 1)) / L.mods.length;
-  const cellStroke = L.style === "dw" ? "rgba(255,255,255,.35)" : "#CDD8E2";
-  L.mods.forEach(([name, det], j) => {
-    const x = mx0 + j * (mw + MGAP);
-    el("rect", { x, y: y + PAD, width: mw, height: H - 2 * PAD, fill: "none", stroke: cellStroke, "stroke-width": 1 }, null, g);
-    el("text", { class: "mname", x: x + 16, y: y + 58 }, name, g);
-    el("text", { class: "mdet" + (/^[\w.]+$/.test(det) ? " code" : ""), x: x + 16, y: y + 88 }, det, g);
+function T(x, y, s, o = {}) {
+  return el("text", { x, y, "font-size": o.size || 14, "font-weight": o.bold ? 700 : 400, fill: o.fill || INK,
+    "text-anchor": o.anchor || "start", class: o.mono ? "mono" : "" }, s);
+}
+function box(x, y, w, h, o = {}) {
+  return el("rect", { x, y, width: w, height: h, fill: o.fill || "none", stroke: o.stroke || HAIR,
+    "stroke-width": o.sw || 1, "stroke-dasharray": o.dash || "" });
+}
+function arrow(x1, y1, x2, y2, color = INK3) {
+  el("line", { x1, y1, x2, y2, stroke: color, "stroke-width": 1.8, "marker-end": `url(#ah-${color.slice(1)})` });
+}
+// 小标题带色块的面板
+function panel(x, y, w, h, title, color, sub) {
+  box(x, y, w, h, { stroke: color, fill: "#FFFFFF" });
+  el("rect", { x, y, width: w, height: 30, fill: color, opacity: 0.1 });
+  T(x + 12, y + 21, title, { size: 15, bold: true, fill: color });
+  if (sub) T(x + w - 12, y + 21, sub, { size: 12.5, fill: INK2, anchor: "end", mono: /[\/_.]/.test(sub) });
+}
+// 一排小格子
+function chips(x, y, w, items, color, h = 28) {
+  const gap = 8, cw = (w - gap * (items.length - 1)) / items.length;
+  items.forEach((s, i) => {
+    const cx = x + i * (cw + gap);
+    box(cx, y, cw, h, { stroke: color });
+    T(cx + cw / 2, y + h / 2 + 5, s, { size: 13.5, anchor: "middle", mono: /^[a-z_]+$/.test(s) });
   });
-  // 层间箭头：下层往上层送数据
+}
+// 竖排的条目
+function lines(x, y, items, o = {}) {
+  items.forEach((s, i) => T(x, y + i * (o.lh || 21), s, { size: o.size || 13.5, fill: o.fill || INK, mono: o.mono }));
+}
+// 数仓里的一张表：表名一栏，下面列字段
+function table(x, y, w, name, cols, color) {
+  const h = 26 + cols.length * 19 + 8;
+  box(x, y, w, h, { stroke: color });
+  el("rect", { x, y, width: w, height: 26, fill: color, opacity: 0.12 });
+  T(x + 10, y + 18, name, { size: 13.5, bold: true, mono: true });
+  cols.forEach(([c, k], i) => {
+    T(x + 10, y + 44 + i * 19, c, { size: 12.5, mono: true, fill: INK2 });
+    if (k) T(x + w - 10, y + 44 + i * 19, k, { size: 11.5, bold: true, fill: color, anchor: "end" });
+  });
+  return h;
+}
+
+// 箭头的头，按颜色各备一个
+const defs = el("defs", {});
+["98A8B8", "0E5C9A", "DB5332", "159C84", "10202E"].forEach(c => {
+  defs.innerHTML += `<marker id="ah-${c}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#${c}"/></marker>`;
+});
+
+T(900, 54, "Steam 游戏销量数据仓库 · 系统架构", { size: 30, bold: true, anchor: "middle" });
+
+const LX = 40, LW = 170, CX = 226, CW = 1214, RX = 1470, RW = 290, GAP = 16;
+const C = { app: "#2FA3D6", dw: "#0E5C9A", model: "#159C84", etl: "#DB5332", src: "#6B7C8F", base: "#10202E" };
+
+// 从上往下：应用、数仓（下接装载条）、建模、采集与清洗、数据源、公共支撑
+const LAYERS = [
+  { n: 6, name: "应用层", sub: "看板与网页", color: C.app, h: 150, draw: drawApp },
+  { n: 5, name: "数据仓库层", sub: "MySQL 星型模型", color: C.dw, h: 312, draw: drawDW },
+  { n: 4, name: "建模层", sub: "销量估算", color: C.model, h: 140, draw: drawModel },
+  { n: 3, name: "采集与清洗层", sub: "SQLite", color: C.etl, h: 190, draw: drawETL },
+  { n: 2, name: "数据源层", sub: "4 个网站 · 3 份真值", color: C.src, h: 118, draw: drawSrc },
+  { n: 1, name: "公共支撑层", sub: "全局基础", color: C.base, h: 112, draw: drawBase },
+];
+const LOAD_H = 40;  // 建模层和数仓层之间的装载条
+
+let y = 84;
+LAYERS.forEach((L, i) => {
+  el("rect", { x: LX, y, width: LW, height: L.h, fill: L.color });
+  T(LX + LW / 2, y + L.h / 2 - 8, String(L.n), { size: 26, bold: true, fill: "#FFFFFF", anchor: "middle" });
+  T(LX + LW / 2, y + L.h / 2 + 20, L.name, { size: 18, bold: true, fill: "#FFFFFF", anchor: "middle" });
+  T(LX + LW / 2, y + L.h / 2 + 42, L.sub, { size: 12.5, fill: "rgba(255,255,255,.85)", anchor: "middle" });
+  box(CX, y, CW, L.h, { stroke: L.color, sw: 1.2 });
+  L.draw(CX + 14, y + 14, CW - 28, L.h - 28, L.color);
+  y += L.h;
+  if (L.n === 5) {  // 装载条
+    y += 8;
+    box(CX, y, CW, LOAD_H, { stroke: C.dw, fill: "#EEF4FA" });
+    T(CX + CW / 2, y + 26, "装载 warehouse/ ：SQLite → MySQL · PyMySQL · 一表一事务 · 对不上外键不装、记原因 · etl_log 一表一行 · 约 1 分钟装完 362 万行",
+      { size: 14, anchor: "middle", fill: C.dw });
+    arrow(CX + CW / 2, y - 1, CX + CW / 2, y - 7, C.dw);
+    y += LOAD_H;
+  }
   if (i < LAYERS.length - 1) {
-    const ay = y + H + GAP;
-    el("line", { x1: X0 + 120, y1: ay - 2, x2: X0 + 120, y2: y + H + 3, stroke: "#98A8B8", "stroke-width": 1.8, "marker-end": "url(#ah)" });
+    arrow(LX + LW / 2, y + GAP - 1, LX + LW / 2, y + 2, INK3);
+    y += GAP;
   }
 });
 
-// 右栏：技术栈、特色、公共
-const SX = 1220, SW = 335;
-let sy = TOP;
-SIDE.forEach(([head, rows]) => {
-  el("text", { class: "hd", x: SX, y: sy + 16 }, head);
-  el("line", { x1: SX, y1: sy + 28, x2: SX + SW, y2: sy + 28, stroke: "#CDD8E2" });
-  sy += 58;
-  rows.forEach(([k, v]) => {
-    if (v) {
-      el("text", { class: "k" + (k.includes("/") ? " code" : ""), x: SX, y: sy }, k);
-      el("text", { class: "v", x: SX + 92, y: sy }, v);
-    } else {
-      el("text", { class: "v", x: SX, y: sy }, k);
-    }
-    sy += 29;
+// ---------------- 6 应用层
+function drawApp(x, y, w, h, c) {
+  const w1 = 420, w2 = 380, w3 = w - w1 - w2 - 24;
+  panel(x, y, w1, h, "FineBI 看板", c, "7 张图");
+  chips(x + 12, y + 44, w1 - 24, ["销量分档", "价格档", "标签", "打折"], c);
+  chips(x + 12, y + 80, (w1 - 24) * 3 / 4 - 2, ["上架月份", "游玩时长", "语言"], c);
+  panel(x + w1 + 12, y, w2, h, "网页 · 水上", c, "web/ · Flask");
+  chips(x + w1 + 24, y + 44, w2 - 24, ["搜索", "最近查过", "现场查询"], c);
+  chips(x + w1 + 24, y + 80, w2 - 24, ["估算", "历史", "模型", "销量", "反馈"], c);
+  const x3 = x + w1 + w2 + 24;
+  panel(x3, y, w3, h, "网页 · 水下", c, "ECharts");
+  chips(x3 + 12, y + 44, w3 - 24, ["市场看板 7 张图"], c);
+  chips(x3 + 12, y + 80, w3 - 24, ["管理员登录", "反馈审核", "采纳回流"], c);
+}
+
+// ---------------- 5 数仓层
+function drawDW(x, y, w, h, c) {
+  T(x, y + 14, "MySQL 8 · steam_dw · 11 张表 · 362 万行", { size: 15, bold: true, fill: c });
+  const ty = y + 28;
+  // 维度表
+  panel(x, ty, 250, h - 28, "维度表", c, "2 张");
+  const h1 = table(x + 12, ty + 40, 226, "dim_game", [["appid", "PK"], ["name"], ["release_date"]], c);
+  table(x + 12, ty + 50 + h1, 226, "dim_game_tag", [["appid", "PK FK"], ["tag_name", "PK"], ["tag_rank"]], c);
+  // 中心事实表
+  const fx = x + 262;
+  panel(fx, ty, 270, h - 28, "中心事实表", c, "一行一个样本");
+  table(fx + 12, ty + 40, 246, "fact_sales", [["sample_id", "PK"], ["appid", "FK"], ["cutoff_date"], ["split"], ["truth_value", "真值"], ["estimate", "估算"], ["total_reviews"], ["game_age_years"]], c);
+  // 汇总表和明细表
+  const sx = fx + 282;
+  panel(sx, ty, 300, h - 28, "汇总表和明细表", c, "6 张");
+  T(sx + 12, ty + 52, "汇总 · sample_id → fact_sales", { size: 12.5, fill: INK2 });
+  lines(sx + 12, ty + 74, ["fact_review_summary", "fact_price_summary", "fact_language_summary"], { mono: true, size: 13 });
+  T(sx + 12, ty + 150, "明细 · appid → dim_game", { size: 12.5, fill: INK2 });
+  lines(sx + 12, ty + 172, ["fact_price_history  拉链表", "fact_players_monthly", "fact_review  174 万行"], { mono: true, size: 13 });
+  // 网页写入、视图、运维
+  const vx = sx + 312, vw = x + w - vx;
+  const ph = (h - 28 - 24) / 3;
+  panel(vx, ty, vw, ph + 4, "网页写入", c, "2 张");
+  lines(vx + 12, ty + 50, ["fact_estimate  一次估算", "fact_feedback  一条反馈"], { mono: true, size: 13 });
+  panel(vx, ty + ph + 16, vw, ph + 16, "视图", c, "5 个 · 给 FineBI");
+  T(vx + 12, ty + ph + 66, "v_market · v_discount · v_season", { size: 13, mono: true });
+  T(vx + 12, ty + ph + 88, "v_playtime · v_language", { size: 13, mono: true });
+  panel(vx, ty + 2 * ph + 44, vw, ph - 20, "运维", c);
+  T(vx + 12, ty + 2 * ph + 92, "etl_log  装载、回流各记一行", { size: 13, mono: true });
+  // 维度表和中心表之间的外键线
+  el("path", { d: `M${x + 238} ${ty + 63} H${fx + 12}`, stroke: c, "stroke-width": 1.2, "stroke-dasharray": "4 3", fill: "none" });
+}
+
+// ---------------- 4 建模层
+function drawModel(x, y, w, h, c) {
+  const steps = [["样本宽表", "cleaned_samples"], ["信号 A", "梯度提升树"], ["信号 B", "在线人数推算"], ["融合", "按评测数加权"], ["校准", "80% 区间"], ["冻结模型", "frozen.joblib"]];
+  const sw = 126, gap = (w - 280 - 24 - steps.length * sw) / (steps.length - 1);
+  steps.forEach(([a, b], i) => {
+    const sx = x + i * (sw + gap);
+    box(sx, y + 18, sw, 66, { stroke: c });
+    T(sx + sw / 2, y + 44, a, { size: 15, bold: true, anchor: "middle" });
+    T(sx + sw / 2, y + 68, b, { size: 12.5, anchor: "middle", fill: INK2, mono: /^[\w.]+$/.test(b) });
+    if (i < steps.length - 1) arrow(sx + sw + 3, y + 51, sx + sw + gap - 3, y + 51, c);
   });
-  sy += 22;
-});
+  const px = x + w - 280;
+  panel(px, y, 280, h, "检验", c, "analysis/");
+  lines(px + 12, y + 52, ["交叉验证  result_cv_* 2 张", "估对比例 · 误差倍数", "冻结后网页只读不训"], { size: 13 });
+}
+
+// ---------------- 3 采集与清洗层
+function drawETL(x, y, w, h, c) {
+  const w1 = 400, w2 = 470, w3 = w - w1 - w2 - 60;
+  panel(x, y, w1, h, "① 采集", c, "crawler/");
+  chips(x + 12, y + 44, w1 - 24, ["商店信息", "标签", "评测数"], c);
+  chips(x + 12, y + 80, w1 - 24, ["评测抽样", "价格历史", "月度在线"], c);
+  lines(x + 12, y + 132, ["5 路并行 · raw_* 14 张", "raw_crawl_log 断点续采"], { size: 13 });
+  const x2 = x + w1 + 30;
+  arrow(x + w1 + 3, y + h / 2, x2 - 3, y + h / 2, c);
+  panel(x2, y, w2, h, "② 清洗", c, "pipeline/");
+  chips(x2 + 12, y + 44, w2 - 24, ["games", "prices", "review_counts"], c);
+  chips(x2 + 12, y + 80, (w2 - 24) * 2 / 3 - 3, ["charts", "sales_truth"], c);
+  lines(x2 + 12, y + 132, ["只留游戏 · 价格切成时间段 · 15 口径合一行", "cleaned_* 6 张 · 过滤规则都记日志"], { size: 13 });
+  const x3 = x2 + w2 + 30;
+  arrow(x2 + w2 + 3, y + h / 2, x3 - 3, y + h / 2, c);
+  panel(x3, y, w3, h, "③ 样本", c, "samples/");
+  T(x3 + 12, y + 56, "cleaned_samples", { size: 14, bold: true, mono: true });
+  lines(x3 + 12, y + 82, ["一款游戏 × 一个截止日一行", "真值和特征同在一行", "train · calib · query"], { size: 13 });
+}
+
+// ---------------- 2 数据源层
+function drawSrc(x, y, w, h, c) {
+  const items = [["Steam 商店", "商店信息 · 标签名单"], ["Steam 评测", "15 口径评测数 · 评测抽样"], ["IsThereAnyDeal", "价格历史"], ["SteamCharts", "月度平均在线"], ["销量真值", "ARS 2018 · Gamalytic · 手填 CSV"]];
+  const gap = 12, iw = (w - gap * 4) / 5;
+  items.forEach(([a, b], i) => {
+    const ix = x + i * (iw + gap);
+    box(ix, y, iw, h, { stroke: c, dash: "5 4" });
+    T(ix + 14, y + 36, a, { size: 16, bold: true });
+    T(ix + 14, y + 64, b, { size: 13, fill: INK2 });
+  });
+}
+
+// ---------------- 1 公共支撑层
+function drawBase(x, y, w, h, c) {
+  const items = [["配置", ".env · common/paths"], ["日志", "common/log · data/logs"], ["时钟", "common/clock · UTC"], ["网络", "限速 · 超时 · 重试退避"], ["测试", "pytest · 126 个"]];
+  const gap = 12, iw = (w - gap * 4) / 5;
+  items.forEach(([a, b], i) => {
+    const ix = x + i * (iw + gap);
+    box(ix, y, iw, h, { stroke: c });
+    T(ix + 14, y + 34, a, { size: 16, bold: true });
+    T(ix + 14, y + 60, b, { size: 13, fill: INK2 });
+  });
+}
+
+// ---------------- 右栏
+function side(y0, h, title, rows) {
+  box(RX, y0, RW, h, { stroke: HAIR, fill: "#F5F7F9" });
+  T(RX + RW / 2, y0 + 32, title, { size: 18, bold: true, anchor: "middle" });
+  el("line", { x1: RX + 16, y1: y0 + 46, x2: RX + RW - 16, y2: y0 + 46, stroke: HAIR });
+  rows.forEach(([k, v], i) => {
+    const ry = y0 + 76 + i * 31;
+    if (v) { T(RX + 18, ry, k, { size: 13.5, fill: INK3 }); T(RX + 78, ry, v, { size: 14.5 }); }
+    else T(RX + 18, ry, "· " + k, { size: 14.5 });
+  });
+}
+side(84, 380, "核心技术栈", [["语言", "Python 3.11"], ["存储", "SQLite · MySQL 8"], ["处理", "pandas · NumPy · SciPy"], ["建模", "scikit-learn"], ["驱动", "PyMySQL"], ["采集", "requests"], ["网页", "Flask · ECharts"], ["看板", "FineBI"], ["测试", "pytest"]]);
+side(480, 210, "外部服务", [["Steam 商店与评测接口"], ["IsThereAnyDeal API"], ["SteamCharts"], ["Gamalytic 公开数据"]]);
+side(706, y - 706, "核心特色", [["单款现场 ETL · 约 10 秒"], ["双信号融合估算"], ["反馈审核回流"], ["一表一事务装载"], ["断点续采 · 站点限速"]]);
 </script>
 </body>
 </html>
