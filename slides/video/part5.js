@@ -76,7 +76,7 @@ function buildBeats5() {
   b.hitSame5 = word(21, "估对比例与");
   // 镜 22
   b.withB5 = word(22, "有第二路数据");
-  b.ten5 = word(22, "十一个");
+  b.ten5 = word(22, "十个");
   b.small5 = word(22, "因小游戏");
   b.four5 = word(22, "四个");
   return b;

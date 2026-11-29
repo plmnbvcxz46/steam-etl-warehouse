@@ -46,7 +46,7 @@ function preparePart7(data) {
 }
 
 function buildBeats7() {
-  const b = { s25: shot(25).start, s26: shot(26).start, s27: shot(27).start, s28: shot(28).start };
+  const b = { s26: shot(26).start, s27: shot(27).start, s28: shot(28).start };
   // 镜 26
   b.fixed7 = word(26, "固定倍数");
   b.linear7 = word(26, "线性回归");
@@ -75,8 +75,7 @@ function drawHandoff7(ctx, t) {
   if (p >= 1) return;
   const g = layer7.getContext("2d");
   g.clearRect(0, 0, W, H);
-  // 镜 25 被跳过时（--skip 25），从镜 24 的最后一帧收
-  drawPart6(g, chartCtx, (typeof SKIPPED !== "undefined" && SKIPPED.includes(25) ? B7.s25 : B7.s26) - 1 / 120);
+  drawPart6(g, chartCtx, B7.s26 - 1 / 120);
   ctx.save();
   ctx.globalAlpha = 1 - p;
   ctx.translate(W / 2, H / 2);

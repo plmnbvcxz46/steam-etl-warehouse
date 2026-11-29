@@ -1,6 +1,6 @@
 # 开发文档
 
-本文是项目设计文档，修改设计前需先更新本文。第 1 节是业务主线；第 2–8 节是预测，原项目做的，原稿是 [archive/DEVELOPMENT.md](archive/DEVELOPMENT.md)；第 9–12 节是分析，这次做的（数仓、FineBI、网页），原稿是 [archive/DEVELOPMENT_warehouse.md](archive/DEVELOPMENT_warehouse.md)。项目推进过程中的决策与问题记录在 [devlog.md](devlog.md)，文中公式的推导见 [archive/DERIVATIONS.md](archive/DERIVATIONS.md)，存储选型的理由见 [TECH_CHOICES.md](TECH_CHOICES.md)。
+本文是项目设计文档，修改设计前需先更新本文。第 1 节是业务主线；第 2–8 节是预测，原项目做的，原稿是 [archive/DEVELOPMENT.md](archive/DEVELOPMENT.md)；第 9–12 节是分析，这次做的（数仓、FineBI、网页）。项目推进过程中的决策与问题记录在 [devlog.md](devlog.md)，文中公式的推导见 [archive/DERIVATIONS.md](archive/DERIVATIONS.md)，存储选型的理由见 [TECH_CHOICES.md](TECH_CHOICES.md)。
 
 ## 1. 业务主线
 

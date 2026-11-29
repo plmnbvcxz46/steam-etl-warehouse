@@ -1,6 +1,6 @@
 # 讲解思路
 
-做答辩 PPT、视频和讲稿时用的底稿，按“提出问题 → 看图 → 得出结论 → 引出下一个问题”的顺序，一层层讲清项目的思路。第 1 节是出发点；第 2–15 节是预测，原项目做的，原稿是 [archive/PRESENTATION.md](archive/PRESENTATION.md)；第 16–20 节是分析，这次做的：ETL、数仓、FineBI、现场查询和反馈审核，原稿是 [archive/PRESENTATION_warehouse.md](archive/PRESENTATION_warehouse.md)。
+做答辩 PPT、视频和讲稿时用的底稿，按“提出问题 → 看图 → 得出结论 → 引出下一个问题”的顺序，一层层讲清项目的思路。第 1 节是出发点；第 2–15 节是预测，原项目做的，原稿是 [archive/PRESENTATION.md](archive/PRESENTATION.md)；第 16–20 节是分析，这次做的：ETL、数仓、FineBI、现场查询和反馈审核。
 
 设计细节见 [DEVELOPMENT.md](DEVELOPMENT.md)（预测在第 2–8 节，分析在第 9–12 节），决策过程见 [devlog.md](devlog.md)，公式推导见 [archive/DERIVATIONS.md](archive/DERIVATIONS.md)。
 

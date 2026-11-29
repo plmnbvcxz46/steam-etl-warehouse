@@ -1,6 +1,6 @@
 # devlog
 
-按日期记录决策与踩坑，从早到晚。事后加的规则注明"事后加"；涉及留一法结果的选择注明试过的变体数。2026-11-26 起是改造阶段（数仓、Web、FineBI 联动）。原稿是 [archive/devlog.md](archive/devlog.md)（原项目）和 [archive/devlog_warehouse.md](archive/devlog_warehouse.md)（改造）。
+按日期记录决策与踩坑，从早到晚。事后加的规则注明"事后加"；涉及留一法结果的选择注明试过的变体数。2026-11-26 起是改造阶段（数仓、Web、FineBI 联动）。原项目的原稿是 [archive/devlog.md](archive/devlog.md)。
 
 ## 2026-11-05
 
