@@ -84,16 +84,17 @@ const LAYERS = [
   { n: 5, name: "数据仓库层", sub: "MySQL 星型模型", color: C.dw, h: 312, draw: drawDW },
   { n: 4, name: "建模层", sub: "销量估算", color: C.model, h: 140, draw: drawModel },
   { n: 3, name: "采集与清洗层", sub: "SQLite", color: C.etl, h: 190, draw: drawETL },
-  { n: 2, name: "数据源层", sub: "4 个网站 · 3 个真值来源", color: C.src, h: 118, draw: drawSrc },
-  { n: 1, name: "公共支撑层", sub: "全局基础", color: C.base, h: 112, draw: drawBase },
+  { n: 2, name: "数据源层", sub: "", color: C.src, h: 118, draw: drawSrc },
+  { n: 1, name: "公共支撑层", sub: "", color: C.base, h: 112, draw: drawBase },
 ];
 const LOAD_H = 40;  // 建模层和数仓层之间的装载条
 
 let y = 84;
 LAYERS.forEach((L, i) => {
   el("rect", { x: LX, y, width: LW, height: L.h, fill: L.color });
-  T(LX + LW / 2, y + L.h / 2 - 8, String(L.n), { size: 26, bold: true, fill: "#FFFFFF", anchor: "middle" });
-  T(LX + LW / 2, y + L.h / 2 + 20, L.name, { size: 18, bold: true, fill: "#FFFFFF", anchor: "middle" });
+  const dy = L.sub ? 0 : 11;  // 没有小字时数字和层名整体下移，保持居中
+  T(LX + LW / 2, y + L.h / 2 - 8 + dy, String(L.n), { size: 26, bold: true, fill: "#FFFFFF", anchor: "middle" });
+  T(LX + LW / 2, y + L.h / 2 + 20 + dy, L.name, { size: 18, bold: true, fill: "#FFFFFF", anchor: "middle" });
   T(LX + LW / 2, y + L.h / 2 + 42, L.sub, { size: 12.5, fill: "rgba(255,255,255,.85)", anchor: "middle" });
   box(CX, y, CW, L.h, { stroke: L.color, sw: 1.2 });
   L.draw(CX + 14, y + 14, CW - 28, L.h - 28, L.color);
@@ -233,7 +234,7 @@ function side(y0, h, title, rows) {
 }
 side(84, 380, "核心技术栈", [["语言", "Python 3.11"], ["存储", "SQLite · MySQL 8"], ["处理", "pandas · NumPy"], ["建模", "scikit-learn · joblib"], ["绘图", "matplotlib"], ["驱动", "PyMySQL"], ["采集", "requests"], ["网页", "Flask · ECharts"], ["看板", "FineBI"], ["测试", "pytest"]]);
 side(480, 210, "外部服务", [["Steam 商店与评测接口"], ["IsThereAnyDeal API"], ["SteamCharts"], ["Gamalytic 公开数据"]]);
-side(706, y - 706, "核心特色", [["单款游戏实时 ETL · 约 10 秒"], ["双信号融合估算"], ["反馈审核后写回真值"], ["一表一事务装载"], ["断点续采 · 站点限速"]]);
+side(706, y - 706, "核心特色", [["星型模型数据仓库 · 11 张表"], ["单款游戏增量 ETL · 约 10 秒"], ["双信号融合估算 · 80% 预测区间"], ["反馈审核与真值写回闭环"], ["按表事务装载 · ETL 日志审计"], ["断点续采 · 分站点限速"]]);
 </script>
 </body>
 </html>
