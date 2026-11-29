@@ -44,6 +44,7 @@ function buildBeats4() {
   b.steam = word(15, "Steam");
   b.price = word(15, "价格");
   b.keys = word(15, "激活码");
+  b.keysEnd = word(15, "很少写评测");
   b.up = word(16, "误差均增大");
   b.age = word(16, "游戏年龄");
   b.buy = word(16, "购买渠道");
@@ -64,8 +65,10 @@ function buildCycles4() {
   c.push({ swap: B4.swap, sw: 0.55, roll: B4.s14 + 0.15, rd: 0.5, drop: B4.big, dd: 0.45, back: B4.big + 0.1 });
   c.push(cycle4(B4.steam, B4.price - B4.steam));
   c.push(cycle4(B4.price, 1.3));
-  const step = 0.72;
-  for (let i = 3; i < 8; i++) c.push(cycle4(B4.keys + 0.45 + (i - 3) * step, step));
+  // 其余五组等“激活码……很少写评测”这句念完再做，念原因时右边不抢眼。
+  // 一组 1.1 秒：前一组落进表、顶行换回“不打乱”之后，下一组才换上顶行，两组的字不叠在一起
+  const step = 1.1;
+  for (let i = 3; i < 8; i++) c.push(cycle4(B4.keysEnd + 1.2 + (i - 3) * step, step));
   return c;
 }
 

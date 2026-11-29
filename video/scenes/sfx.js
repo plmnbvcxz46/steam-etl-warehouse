@@ -1,32 +1,5 @@
-// 音效：什么时刻放哪个声音。时刻直接用各段的动作时刻（B、B2……），配音改了时间，音效跟着走。
-// render.mjs 拼声音时调用 soundCues()，把这些声音叠在配音下面。声音文件和来源见 sfx/SOURCE.md。
-//
-// 规则（2026-11-18 让 agy 看完整片后定的：原来“有动画就配声”，185 个太密、太乱）：
-// - 一个画面事件最多一个声音；退场、变灰、合回去这类“弱化”动作不配声
-// - 一串元素依次出现，只在开头、结尾各响一下，不连打
-// - 普通元素、灰柱子用 pop；关键结论（红柱、落定的数字）用 thud；6 处全幅震动用 impact
-// - 数字滚动只配给单独的一次滚动，滚完补一声轻 pop 当句号
-
-// 每个声音：文件、“落点”（文件里听起来最响的那一下在第几秒，对齐画面动作用）、放出来的峰值（dB，0 是满幅）。
-// 配音统一到 -16 LUFS 后峰值在 -2 dB 上下
-const SOUNDS = {
-  pop:    { file: "pop.wav",    hit: 0,    db: -10 },  // 元素出现：柔和、没有明显音高，最不抢人声
-  tick:   { file: "tick.wav",   hit: 0,    db: -14 },  // 慢慢一步步亮起（只剩流程四步）
-  thud:   { file: "thud.wav",   hit: 0.005, db: -6 },  // 关键数字、结论落定
-  impact: { file: "impact.wav", hit: 0.153, db: -8 },  // 整幅画面震一下（全片 6 处）：轻快的低频“咚”
-  // 以下三个是用户从网上候选里试听选定的
-  whoosh:     { file: "whoosh_soft.wav", hit: 0.13, db: -16 }, // 线画出、东西飞过：纸面刷过声，削掉 3.5 kHz 以上（原声太亮，压在女声齿音上）
-  counter:    { file: "counter.wav",    hit: 0.04, db: -16 },  // 数字滚动：转轮滴答，越转越慢；按滚动时长截断
-  transition: { file: "transition.wav", hit: 0.43, db: -10 },  // 换段：柔和的气流声，最响的一下对准画面变化
-  // 上升音：试过 4 个，放进片子里让 agy 听，这几处旁白一直在说，扫频会盖住人声，不如不加。
-  // 要再试就填 { file, hit: 顶点在第几秒, lead: 只放顶点前几秒, cut: 顶点后留几秒, db }
-  riser: null,
-};
-
-// 背景音乐：整片从头铺到尾，不够长就循环。lufs 是没有人声时的响度，有人声时还会自动再压低一截。
-// 成片不用（agy 对比过：教室里人声清楚最要紧，音效已经撑起节奏）；要试就 --eval "MUSIC = {...}"
-let MUSIC = null;
-const MUSIC_TRIED = { file: "music/in-the-lobby.ogg", lufs: -26 };
+// 建模那一片的音效：什么时刻放哪个声音。时刻直接用各段的动作时刻（B、B2……），配音改了时间，音效跟着走。
+// render.mjs 拼声音时调用 soundCues()，把这些声音叠在配音下面。声音和规则见 sounds.js。
 
 // 返回 [{ t: 画面动作的时刻, sound: 声音名, dur: 只放前几秒（可省） }]
 function soundCues() {
@@ -86,7 +59,7 @@ function soundCues() {
   add(B4.month, "thud");                    // 落下“11 月上线”竖线
   add(B4.before, "pop");                    // 此前的柱子变朱红
   add(B4.older, "pop");                     // 头尾两年的 k 弹出
-  for (let i = 1; i < CYC4.length; i++) add(CYC4[i].drop, "pop");  // 其余 7 组成绩依次落进表里，每行一声
+  for (const i of [1, 2, 3, CYC4.length - 1]) add(CYC4[i].drop, "pop");  // 购买占比、价格慢做各一声；其余五组连着落，只在头尾响
   add(B4.up, "whoosh");                     // 两栏线段长出来
   for (const t of [B4.age, B4.buy, B4.price16]) add(t, "pop");  // 前三行变朱红
 
@@ -105,8 +78,8 @@ function soundCues() {
   add(B6.recent6, "pop");                   // 近年 116 款
   add(B6.drop6, "pop");                     // 原样 33.6%（灰柱）
   add(B6.older6, "whoosh");                 // 两条折线：只给第一条
-  add(B6.ageFix6, "pop");                   // 校准后 37.9%（灰柱）
-  big(B6.fused6 + 0.4);                     // 融合 38.8%（红柱），整幅震一下
+  add(B6.ageFix6, "pop");                   // 校准后（灰柱）
+  big(B6.fused6 + 0.4);                     // 融合（红柱，最终模型），整幅震一下
   add(B6.eighty6, "whoosh");                // 括出中间八成
   add(B6.interval6 + 0.2, "pop");           // 右边升起“80% 区间”
   add(B6.differ6, "whoosh");                // 对比尺

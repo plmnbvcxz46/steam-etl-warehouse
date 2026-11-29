@@ -1,6 +1,6 @@
 # 音效来源
 
-下表 3 个来自 Kenney（kenney.nl）的免费音效包，许可是 CC0：可以商用，不用署名。
+下表 4 个来自 Kenney（kenney.nl）的免费音效包，许可是 CC0：可以商用，不用署名。
 2026-11-18 从各包页面点 Download 下载，原文件是 ogg，这里只转成 48 kHz 单声道 wav，没有改音色和音量。
 
 | 文件 | 用在哪 | 音效包 | 原文件 |
@@ -8,6 +8,9 @@
 | pop.wav | 元素弹出 | Interface Sounds（https://kenney.nl/assets/interface-sounds） | drop_002.ogg |
 | tick.wav | 一串元素依次亮起 | Interface Sounds | tick_002.ogg |
 | thud.wav | 数字、字落定 | Impact Sounds（https://kenney.nl/assets/impact-sounds） | impactSoft_medium_001.ogg |
+| click.wav | 网页录屏里按下鼠标 | Interface Sounds | click_002.ogg |
+
+click.wav 是 2026-11-29 给新写的几块配声时加的：从同一个包里挑了 5 个 click、3 个 select，让 agy 听着录屏片段选，它选 click_002（单次轻点、像触控板，和 pop、tick 质感一致）。
 
 这几个包的页面都标着“License: Creative Commons CC0”，包里的 License.txt 也写着 CC0、署名不是必须的。
 

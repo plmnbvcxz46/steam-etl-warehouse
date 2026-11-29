@@ -94,7 +94,8 @@ let CODE_LINES = {};  // 镜号 → [{no, text, block}]，读源文件得到
 let BC = null;        // 动作时刻
 
 // 版面：代码在左，结果在右
-// 字号按 FIT_CHARS 个字符一行来定，更长的行在版面右边缘截断，不为一行长代码把整段缩小
+// 字号按 FIT_CHARS 个字符一行来定，更长的行在版面右边缘截断，不为一行长代码把整段缩小；
+// 但念到时要亮的行（不算行尾注释）必须整行放得下
 const CODE_BOX = { x: 96, y: 168, w: 1180, maxH: 780, maxSize: 30 };
 const FIT_CHARS = 80;
 const RESULT_X = 1360;
@@ -160,7 +161,12 @@ function drawCodePanel(ctx, n, t) {
   setFont(ctx, FONT.code, 100, 500);
   const charW = ctx.measureText("0").width / 100;
   const gutterChars = 5;
-  const maxChars = Math.min(FIT_CHARS, Math.max(...lines.map((l) => [...l.text].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e80 ? 1.7 : 1), 0))));
+  const widthOf = (text) => [...text].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e80 ? 1.7 : 1), 0);
+  const litLines = new Set(BC[n].flatMap((m) => [...m.hit]));
+  const litChars = Math.max(0, ...[...litLines].map((i) => widthOf(splitComment(lines[i].text)[0])));
+  const longest = Math.max(...lines.map((l) => widthOf(l.text)));
+  let maxChars = Math.max(litChars, Math.min(FIT_CHARS, longest));
+  if (longest - maxChars <= 4) maxChars = longest;  // 只差几个字（比如一个右括号）就整行放下
   const size = Math.min(CODE_BOX.maxSize, CODE_BOX.w / ((maxChars + gutterChars) * charW), CODE_BOX.maxH / ((lines.length + gaps * 0.5) * 1.5));
   const lh = size * 1.5;
   const t0 = s0(n);
@@ -186,8 +192,8 @@ function drawCodePanel(ctx, n, t) {
       y += lh * 0.5;
     }
     const enter = ramp(t, t0 + 0.3 + i * 0.025, t0 + 0.7 + i * 0.025);
-    // 透明度：没亮任何行时全亮；亮了一组时，组里的行 1、其余 0.3
-    const alphaOf = (kk) => (kk < 0 ? 1 : lit(i, kk) ? 1 : 0.3);
+    // 透明度：没亮任何行时全亮；亮了一组时，组里的行 1、其余 0.45（再淡投影上就看不清上下文）
+    const alphaOf = (kk) => (kk < 0 ? 1 : lit(i, kk) ? 1 : 0.45);
     const alpha = lerp(alphaOf(k - 1 >= -1 ? k - 1 : -1), alphaOf(k), blend);
     const on = lit(i, k);
     const [code, comment] = splitComment(l.text);
@@ -243,7 +249,7 @@ function drawCleanLog(ctx, t) {
   const logAt = word(2, "记一行日志");
   resultTitle(ctx, "games.log", 300, ramp(t, logAt - 0.2, logAt + 0.2));
   CODE_FACTS.cleanLog.forEach((line, i) => {
-    riseSegs(ctx, [{ text: line, family: FONT.code, size: 18, weight: 500, color: COLOR.ink }], RESULT_X, 350 + i * 36, ramp(t, logAt + i * 0.2, logAt + i * 0.2 + 0.4));
+    riseSegs(ctx, [{ text: line, family: FONT.code, size: 21, weight: 500, color: COLOR.ink }], RESULT_X, 350 + i * 42, ramp(t, logAt + i * 0.2, logAt + i * 0.2 + 0.4));
   });
   const sum = word(2, "最后汇总");
   CODE_FACTS.clean.forEach((c, i) => {
@@ -291,7 +297,7 @@ function drawEtlLog(ctx, t) {
   const head = ramp(t, at - 0.2, at + 0.2);
   riseSegs(ctx, [{ text: "etl_log", family: FONT.code, size: 26, weight: 600, color: COLOR.acc }], RESULT_X, 240, head);
   ["读", "写", "丢"].forEach((h, i) => riseSegs(ctx, [cjk(h, 20, COLOR.dim)], cols[i], 290, head, 0, "right"));
-  const fmt = (v) => v.toLocaleString("en-US");
+  const fmt = (v) => String(v);
   CODE_FACTS.etlLog.forEach((row, i) => {
     const y = 336 + i * 44;
     const p = ramp(t, at + 0.2 + i * 0.12, at + 0.6 + i * 0.12);
@@ -305,7 +311,7 @@ function drawEtlLog(ctx, t) {
   ctx.fillStyle = COLOR.line;
   ctx.fillRect(RESULT_X, 336 + 9 * 44 - 22, 530 * ease.outExpo(ramp(t, total - 0.3, total + 0.3)), 2);
   const p = ramp(t, total, total + 1.2);
-  riseSegs(ctx, [cjk("合计  ", 24, COLOR.dim), num(Number(rolled(sum, p)).toLocaleString("en-US"), 40, COLOR.acc), cjk(" 行", 24, COLOR.dim)], RESULT_X, 336 + 9 * 44 + 40, ramp(t, total - 0.1, total + 0.3));
+  riseSegs(ctx, [cjk("合计  ", 24, COLOR.dim), num(String(Number(rolled(sum, p))), 40, COLOR.acc), cjk(" 行", 24, COLOR.dim)], RESULT_X, 336 + 9 * 44 + 40, ramp(t, total - 0.1, total + 0.3));
 }
 
 const RESULTS = { 1: drawRetry, 2: drawCleanLog, 3: drawSchemaKeys, 4: drawEtlLog };

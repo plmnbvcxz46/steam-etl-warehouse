@@ -110,10 +110,12 @@ const now = () => Date.now() / 1000;
 // 推了多少记进 rec_shots.json，render.mjs 按它加长这几镜，字幕和右栏跟着对上
 let shift = 0;
 const SHIFT = {};
-async function until(filmT) {
+async function until(filmT, label) {
   const target = clock0 + offset + shift + (filmT - T0);
   const wait = target - now();
   if (wait > 0) await page.waitForTimeout(wait * 1000);
+  // 动作比旁白慢：报出来，在 voice.py 的 PAUSES 里给旁白加停顿
+  else if (label && wait < -0.2) console.warn(`${label}：网页比旁白慢 ${(-wait).toFixed(1)} 秒`);
 }
 async function startShot(n) {
   const late = now() - (clock0 + offset + shift + (shot(n).start - T0));
@@ -195,7 +197,7 @@ await clickOn("#fs", 0.4);
 await typeSlow("官方：发售三天售出 100 万份", 25);
 await clickOn("#fbtn", 0.4);
 await page.waitForTimeout(700);
-await until(word(19, "管理员"));
+await until(word(19, "等待审核"), "镜 19 提交反馈");
 await clickOn("#homeBtn", 0.5);
 await page.waitForTimeout(700);
 await clickOn("#keyBtn", 0.6);
@@ -204,10 +206,11 @@ await page.keyboard.press("Enter");
 await page.waitForTimeout(600);
 await clickOn("#admBtn", 0.5);
 await page.waitForSelector('#adTbl button[data-a="采纳"]');
-await until(word(19, "反馈状态"));
-// 审核页滑进来时按钮还在动：等它停稳再点；点完按钮没变成结果（没点中）就再点
+// 审核页滑进来时按钮还在动：等它停稳再点；点完按钮没变成结果（没点中）就再点。
+// 鼠标移过去 0.6 秒，按下正好落在念到“采纳”时，右栏的“待核实 → 采纳”同时亮
 const adopt = page.locator('#adTbl button[data-a="采纳"]').first();
 await page.waitForTimeout(600);
+await until(word(19, "采纳") - 0.6, "镜 19 打开审核页");
 await clickOn('#adTbl button[data-a="采纳"]', 0.6);
 for (let i = 0; i < 3 && (await adopt.count()) > 0; i++) {
   await page.waitForTimeout(800);

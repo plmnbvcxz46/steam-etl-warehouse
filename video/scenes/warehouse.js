@@ -1,29 +1,31 @@
 // 数仓（镜 10–15），script.md 那一片。
 // 镜 10：SQLite 和 MySQL 两个库，装载连起来。
-// 镜 11：宽表拆成以 fact_sales 为中心的 11 张表，每张标行数。
+// 镜 11：样本表拆成以 fact_sales 为中心的 11 张表，每张标行数。
 // 镜 12：装载 fact_price_history：一批行进暂存，整批写完才 COMMIT；etl_log 记读、写、丢。
-// 镜 13：v_market：同一款游戏的几行收成一行，有真值用真值，没有用预测值，贴上销量档。
+// 镜 13：v_market：同一款游戏的几行只留最新一行，这一行有真值用真值，没有用估计值，贴上销量档。
+// 镜 14：先把 FineBI 整页看板（06.FineBI可视化/Steam市场看板.pdf 转的图）从上往下扫一遍，再出销量分档。
 // 镜 14、15：FineBI 看板截图，朱红框出要看的地方。
 // 行数是 2026-11-28 数 steam_dw 得到的（etl_log 是整库装载那一次）。
 
 let BW = null;
 let SHOTS_IMG = null;  // FineBI 截图
+let FULL_BOARD = null;  // FineBI 整页看板
 
 const DW = {
   tables: [
     // 中心
-    { name: "fact_sales", rows: "11845", x: 960, y: 520, key: "center" },
+    { name: "fact_sales", rows: "11836", x: 960, y: 520, key: "center" },
     // 汇总：上面一排
-    { name: "fact_review_summary", rows: "11845", x: 560, y: 240, key: "summary" },
+    { name: "fact_review_summary", rows: "11836", x: 560, y: 240, key: "summary" },
     { name: "fact_language_summary", rows: "16.6 万", x: 960, y: 210, key: "summary" },
-    { name: "fact_price_summary", rows: "11845", x: 1360, y: 240, key: "summary" },
+    { name: "fact_price_summary", rows: "11836", x: 1360, y: 240, key: "summary" },
     // 维度：左边
-    { name: "dim_game", rows: "12408", x: 380, y: 470, key: "dim" },
+    { name: "dim_game", rows: "12407", x: 380, y: 470, key: "dim" },
     { name: "dim_game_tag", rows: "14.2 万", x: 380, y: 640, key: "dim" },
     // 明细：右边
     { name: "fact_price_history", rows: "111 万", x: 1540, y: 420, key: "detail" },
     { name: "fact_players_monthly", rows: "43 万", x: 1540, y: 560, key: "detail" },
-    { name: "fact_review", rows: "174 万", x: 1540, y: 700, key: "detail" },
+    { name: "fact_review", rows: "173 万", x: 1540, y: 700, key: "detail" },
     // 网页写入：下面
     { name: "fact_estimate", rows: "网页", x: 800, y: 800, key: "web" },
     { name: "fact_feedback", rows: "网页", x: 1120, y: 800, key: "web" },
@@ -35,12 +37,12 @@ const DW = {
 // 坐标按截图缩到 MARK_W 宽时的像素量：截图换成 2 倍图、3 倍图，框跟着按宽度缩放，不用重量
 const MARK_W = 1600;
 const BOARDS = [
-  { file: "finebi-1-sales-tier.png", marks: [{ x: 28, y: 655, w: 906, h: 128, key: "small" }, { x: 508, y: 160, w: 1066, h: 166, key: "big" }] },
+  { file: "finebi-1-sales-tier.png", marks: [{ x: 28, y: 655, w: 906, h: 128, key: "small" }, { x: 508, y: 160, w: 1066, h: 166, key: "big" }, { x: 1520, y: 655, w: 54, h: 128, key: "big" }] },
   { file: "finebi-2-price.png", label: "$10–20", marks: [{ cx: 1130, cy: 210, r: 58 }] },
-  { file: "finebi-3-tag.png", label: "多人｜开放世界", marks: [{ x: 32, y: 92, w: 644, h: 364 }] },
-  { file: "finebi-4-discount.png", label: "半价", marks: [{ x: 680, y: 290, w: 590, h: 200 }] },
+  { file: "finebi-3-tag.png", label: "多人｜开放世界", marks: [{ x: 29, y: 90, w: 398, h: 369 }, { x: 424, y: 90, w: 253, h: 203 }] },
+  { file: "finebi-4-discount.png", label: "降 51–75%", marks: [{ x: 978, y: 290, w: 293, h: 200 }] },
   { file: "finebi-5-month.png", label: "9、10 月", marks: [{ x: 1118, y: 100, w: 196, h: 500 }, { x: 764, y: 335, w: 72, h: 265, dim: true }] },
-  { file: "finebi-6-playtime.png", label: "50 小时以上", marks: [{ cx: 1474, cy: 128, r: 48 }] },
+  { file: "finebi-6-playtime.png", label: "50 小时以上", marks: [{ cx: 1475, cy: 112, r: 62 }] },
   { file: "finebi-7-language.png", label: "本地化", marks: [{ x: 384, y: 1058, w: 120, h: 58 }, { x: 864, y: 296, w: 116, h: 58 }] },
 ];
 
@@ -52,7 +54,7 @@ function prepareWarehouse() {
   b.mysql = word(10, "MySQL");
   b.use = word(10, "供市场分析");
   // 镜 11
-  b.wide = word(11, "宽表");
+  b.wide = word(11, "样本表拆成");
   b.center = word(11, "中心表");
   b.summary = word(11, "汇总表");
   b.dim = word(11, "维度表");
@@ -68,14 +70,19 @@ function prepareWarehouse() {
   b.view = word(13, "v_market");
   b.latest = word(13, "只留最新一行");
   b.truth = word(13, "有真值用真值");
-  b.est = word(13, "没有真值用预测值");
+  b.est = word(13, "没有真值用估计值");
   b.start = word(13, "起点");
   // 镜 14
+  b.fine = word(14, "FineBI");
+  b.tier = word(14, "按销量分档");
   b.small = word(14, "六成游戏");
   b.big = word(14, "百万以上");
   // 镜 15：六张图各挂在一句上
   b.boards = [word(15, "十到二十美元"), word(15, "多人"), word(15, "卖得好的游戏常在"), word(15, "九、十月"), word(15, "耐玩"), word(15, "不同类型")];
   BW = b;
+  FULL_BOARD = new Image();
+  FULL_BOARD.src = "img/finebi-board.png";
+  IMAGES.push(FULL_BOARD);
   SHOTS_IMG = BOARDS.map((bd) => {
     const img = new Image();
     img.src = `img/${bd.file}`;
@@ -193,7 +200,7 @@ function drawSchema(ctx, t) {
     // 右下角：总数
     const tot = ramp(t, BW.web + 0.6, BW.web + 1.0);
     riseSegs(ctx, numUnit("11", "张表", 44), 1440, 900, tot);
-    riseSegs(ctx, numUnit("363 万", "行", 44, COLOR.acc), 1640, 900, ramp(t, BW.web + 0.75, BW.web + 1.15));
+    riseSegs(ctx, numUnit("362 万", "行", 44, COLOR.acc), 1640, 900, ramp(t, BW.web + 0.75, BW.web + 1.15));
   });
 }
 
@@ -249,8 +256,8 @@ function drawLoad(ctx, t) {
     // etl_log：表头三列，数字依次滚出来
     const ly = 650;
     const cols = [
-      { name: "读", n: 1146139, at: BW.read },
-      { name: "写", n: 1109100, at: BW.write },
+      { name: "读", n: 1146131, at: BW.read },
+      { name: "写", n: 1109092, at: BW.write },
       { name: "丢", n: 37039, at: BW.drop, acc: true },
     ];
     riseSegs(ctx, [mono("etl_log", 28)], 400, ly, ramp(t, BW.read - 0.4, BW.read));
@@ -266,10 +273,10 @@ function drawLoad(ctx, t) {
 
 // ---------- 镜 13：v_market ----------
 
-// 三款真实游戏在 fact_sales 里的行（2026-11-28 查的）：留最新一行，有真值用真值，没有用预测值
+// 三款真实游戏在 fact_sales 里的行（2026-11-28 查的）：留最新一行，有真值用真值，没有用估计值
 const VM_ROWS = [
   { game: "Stardew Valley", rows: [["2018-07-01", "真值"], ["2022-05-15", "真值"]], pick: 1 },
-  { game: "Team Fortress 2", rows: [["2018-07-01", "真值"], ["2026-11-28", "预测"]], pick: 1 },
+  { game: "Team Fortress 2", rows: [["2018-07-01", "真值"], ["2026-11-28", "估计"]], pick: 1 },
   { game: "Half-Life 2", rows: [["2018-07-01", "真值"]], pick: 0 },
 ];
 
@@ -313,7 +320,7 @@ function drawMarket(ctx, t) {
           ctx.fillStyle = isTruth ? COLOR.ink : COLOR.dim;
           ctx.fillRect(1460, oy + 10, 90, 26);
           ctx.restore();
-          riseSegs(ctx, [cjk(isTruth ? "真值" : "预测", 18, COLOR.bgTop)], 1505, oy + 30, src, 0, "center");
+          riseSegs(ctx, [cjk(isTruth ? "真值" : "估计", 18, COLOR.bgTop)], 1505, oy + 30, src, 0, "center");
         }
         out += 1;
       });
@@ -365,14 +372,45 @@ function drawBoard(ctx, i, cx, cy, fitW, fitH, alpha, marks) {
   return r;
 }
 
-function drawTier(ctx, t) {
-  if (!visible(14, t)) return;
-  const exit = exitOf(14, t);
+// 整页看板：左边一个窗口，看板从上往下滚过去；右边写 FineBI 和七组图。念到“按销量分档”前收走
+const FULL = { x: 380, y: 150, w: 760, h: 790 };
+function drawFullBoard(ctx, t) {
+  if (!visible(14, t) || t > BW.tier) return;
+  const img = FULL_BOARD;
+  if (!img.complete || !img.naturalWidth) return;
   const enter = ease.outQuint(ramp(t, s0(14), s0(14) + 0.6));
+  const leave = ease.inCubic(ramp(t, BW.tier - 0.6, BW.tier - 0.1));
+  const h = (img.naturalHeight * FULL.w) / img.naturalWidth;
+  const scroll = ease.inOutCubic(ramp(t, BW.fine + 0.6, BW.tier - 0.9)) * (h - FULL.h);
+  ctx.save();
+  ctx.globalAlpha = enter * (1 - leave);
+  ctx.translate(0, (1 - enter) * 60 - leave * 60);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(FULL.x - 16, FULL.y - 16, FULL.w + 32, FULL.h + 32);
+  ctx.strokeStyle = COLOR.line;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(FULL.x - 16, FULL.y - 16, FULL.w + 32, FULL.h + 32);
+  ctx.beginPath();
+  ctx.rect(FULL.x, FULL.y, FULL.w, FULL.h);
+  ctx.clip();
+  ctx.drawImage(img, FULL.x, FULL.y - scroll, FULL.w, h);
+  ctx.restore();
+  const x = 1340;
+  const gone = leave;
+  riseSegs(ctx, [disp("FineBI", 72, COLOR.acc)], x, 420, ramp(t, BW.fine, BW.fine + 0.4), gone);
+  riseSegs(ctx, [cjk("Steam 市场看板", 30, COLOR.dim)], x, 490, ramp(t, BW.fine + 0.2, BW.fine + 0.6), gone);
+  riseSegs(ctx, numUnit("7", "组图", 56), x, 620, ramp(t, BW.fine + 1.2, BW.fine + 1.6), gone);
+}
+
+function drawTier(ctx, t) {
+  if (!visible(14, t) || t < BW.tier - 0.6) return;
+  const exit = exitOf(14, t);
+  const enter = ease.outQuint(ramp(t, BW.tier - 0.6, BW.tier));
   withExit(ctx, exit, () => {
     ctx.save();
     ctx.translate(0, (1 - enter) * 60);
-    const marks = BOARDS[0].marks.map((m) => ({ mark: m, p: ramp(t, BW[m.key], BW[m.key] + 0.5) }));
+    // 念到“百万以上”时，前一个焦点（1 万以下）的框退成灰
+    const marks = BOARDS[0].marks.map((m) => ({ mark: m.key === "small" && t >= BW.big ? { ...m, dim: true } : m, p: ramp(t, BW[m.key], BW[m.key] + 0.5) }));
     drawBoard(ctx, 0, 720, 520, 1060, 760, enter, marks);
     ctx.restore();
     // 右栏：两组“占游戏｜占玩家”
@@ -380,11 +418,11 @@ function drawTier(ctx, t) {
     riseSegs(ctx, [num("59%", 64)], x, 390, ramp(t, BW.small, BW.small + 0.4));
     riseSegs(ctx, [cjk("游戏", 22, COLOR.dim)], x + 160, 390, ramp(t, BW.small + 0.1, BW.small + 0.5));
     riseSegs(ctx, [num("0.9%", 40, COLOR.dim)], x, 446, ramp(t, BW.small + 0.6, BW.small + 1.0));
-    riseSegs(ctx, [cjk("玩家", 22, COLOR.dim)], x + 160, 446, ramp(t, BW.small + 0.7, BW.small + 1.1));
+    riseSegs(ctx, [cjk("销量", 22, COLOR.dim)], x + 160, 446, ramp(t, BW.small + 0.7, BW.small + 1.1));
     riseSegs(ctx, [num("2.9%", 40, COLOR.dim)], x, 620, ramp(t, BW.big, BW.big + 0.4));
     riseSegs(ctx, [cjk("游戏", 22, COLOR.dim)], x + 160, 620, ramp(t, BW.big + 0.1, BW.big + 0.5));
     riseSegs(ctx, [num("69%", 64, COLOR.acc)], x, 700, ramp(t, BW.big + 0.6, BW.big + 1.0));
-    riseSegs(ctx, [cjk("玩家", 22, COLOR.acc)], x + 160, 700, ramp(t, BW.big + 0.7, BW.big + 1.1));
+    riseSegs(ctx, [cjk("销量", 22, COLOR.acc)], x + 160, 700, ramp(t, BW.big + 0.7, BW.big + 1.1));
   });
 }
 
@@ -415,6 +453,7 @@ function drawWarehouse(ctx, chart, t) {
   drawSchema(ctx, t);
   drawLoad(ctx, t);
   drawMarket(ctx, t);
+  drawFullBoard(ctx, t);
   drawTier(ctx, t);
   drawBoards(ctx, t);
 }
