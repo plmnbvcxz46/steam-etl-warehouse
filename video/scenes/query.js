@@ -25,8 +25,8 @@ function prepareQuery() {
 }
 
 // 右栏一行：小标题（灰）+ 内容
-function qLine(ctx, t, at, y, segs, label) {
-  if (label) riseSegs(ctx, [cjk(label, 20, COLOR.dim)], QCOL, y - 46, ramp(t, at - 0.1, at + 0.3));
+function qLine(ctx, t, at, y, segs, label, gap = 46) {
+  if (label) riseSegs(ctx, [cjk(label, 20, COLOR.dim)], QCOL, y - gap, ramp(t, at - 0.1, at + 0.3));
   riseSegs(ctx, segs, QCOL, y, ramp(t, at, at + 0.4));
 }
 
@@ -77,9 +77,12 @@ function drawQuery(ctx, chart, t) {
   // 镜 18：结果
   if (visible(18, t)) {
     withExit(ctx, exitOf(18, t), () => {
-      qLine(ctx, t, BQ.est, 380, numUnit("664", "万份", 64, COLOR.acc), "估算销量");
-      qLine(ctx, t, BQ.range, 520, [num("395–1128", 34), disp(" 万", 18)], "80% 区间");
-      qLine(ctx, t, BQ.label, 660, [disp("高", 40)], "置信");
+      // 录网页时这次查询的实际结果（record.mjs 记在 rec_shots.json 的 result 里），按万取整
+      const res = STORY.rec.result;
+      const wan = (v) => String(Math.round(v / 1e4));
+      qLine(ctx, t, BQ.est, 380, numUnit(wan(res.units), "万份", 64, COLOR.acc), "估算销量", 72);
+      qLine(ctx, t, BQ.range, 520, [num(`${wan(res.low)}–${wan(res.high)}`, 34), disp(" 万", 18)], "80% 区间");
+      qLine(ctx, t, BQ.label, 660, [disp(res.label, 40)], "置信");
     });
   }
   // 镜 19：反馈回流
@@ -96,8 +99,10 @@ function drawQuery(ctx, chart, t) {
   // 镜 20：市场款数加一，最后整块收住
   if (visible(20, t)) {
     withExit(ctx, 0, () => {
-      qLine(ctx, t, BQ.board, 400, [num("11801", 34, COLOR.dim)], "市场");
-      riseSegs(ctx, numUnit("11802", "款", 56, COLOR.acc), QCOL, 480, ramp(t, BQ.board + 0.6, BQ.board + 1.0));
+      // 款数是录网页时看板的实际数（record.mjs 记在 rec_shots.json 的 board 里）
+      const board = STORY.rec.board;
+      qLine(ctx, t, BQ.board, 400, [num(String(board.before), 34, COLOR.dim)], "市场");
+      riseSegs(ctx, numUnit(String(board.after), "款", 56, COLOR.acc), QCOL, 480, ramp(t, BQ.board + 0.6, BQ.board + 1.0));
       // 回路：念到“闭合的回路”时画一个整圈
       const p = ramp(t, BQ.loop - 0.2, BQ.loop + 1.0);
       if (p > 0) {

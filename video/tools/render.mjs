@@ -18,7 +18,7 @@
 // 录数仓那几镜还要 img/ 下的 FineBI 截图（见 script.md 制作要点）。
 // 有 voice/（voice.py 合成）时按配音排时间、成片带声音；没有就按估算的语速排、成片无声。
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, readdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
@@ -500,11 +500,19 @@ if (process.argv.includes("--beats")) {
   const list = chosen.map((shot) => `file '${outOf(shot)}'`);
   if (!audioOnly) {
     // 录过的镜复用：每镜旁边存一份录它时的条件（.key.json），条件没变就跳过。
-    // 条件不含镜的起点：前面的镜变长变短，这一镜的画面不变。
+    // 条件不含镜的起点：前面的镜变长变短，这一镜的画面不变。条件里有 data.json、fonts/、img/ 的指纹。
     // 改了画面代码（scenes/*.js）不会自动发现：用 --force 3,5 重录这几镜，--force all 全部重录
     const force = option("--force", "");
-    const dataHash = createHash("sha1").update(readFileSync(join(buildDir, "data.json"))).digest("hex").slice(0, 12);
-    const keyOf = (shot) => JSON.stringify({ secs: shot.secs, voice: shot.voice, enc: option("--enc", "webcodecs"), data: dataHash, rec: REC_LENS[shot.n] ?? null });
+    // 构建目录里画面要读的文件（数据、字体、截图）也算进条件：换了字体或截图，用到的镜自动重录
+    const hash = createHash("sha1");
+    for (const dir of ["", "fonts", "img"]) {
+      const full = join(buildDir, dir);
+      if (!existsSync(full)) continue;
+      const names = dir ? readdirSync(full).sort() : ["data.json"];
+      for (const name of names) hash.update(name).update(readFileSync(join(full, name)));
+    }
+    const dataHash = hash.digest("hex").slice(0, 12);
+    const keyOf = (shot) => JSON.stringify({ secs: shot.secs, voice: shot.voice, enc: option("--enc", "webcodecs"), data: dataHash, rec: REC_LENS[shot.n] ?? null, ...(SCRIPT ? { board: REC.board ?? null, result: REC.result ?? null } : {}) });
     const keyPath = (shot) => outOf(shot).replace(/\.mp4$/, ".key.json");
     const fresh = (shot) => force !== "all" && !force.split(",").map(Number).includes(shot.n)
       && existsSync(outOf(shot)) && existsSync(keyPath(shot)) && readFileSync(keyPath(shot), "utf8") === keyOf(shot);

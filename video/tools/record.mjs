@@ -42,6 +42,13 @@ const T0 = shot(16).start;  // 片子里镜 16 的起点，录的时候对应 cl
 const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1536, height: 864 }, deviceScaleFactor: 1, locale: "zh-CN" });
 page.on("pageerror", (e) => console.error("页面出错：", e.message));
+// 结果页的估算：镜 18 右栏照这次的实际结果写（销量 = k × 评测数，区间 = 销量 × lo、hi）
+let RESULT = null;
+page.on("response", async (r) => {
+  if (!/\/api\/game\/\d+/.test(r.url()) || r.status() !== 200) return;
+  const g = await r.json().catch(() => null);
+  if (g && g.k) RESULT = { units: g.k * g.reviews, low: g.k * g.reviews * g.lo, high: g.k * g.reviews * g.hi, label: g.confidence };
+});
 
 // 无头浏览器不画鼠标。截屏只在页面重画时才来帧，间隔忽长忽短（实测 2–5 个输出帧才来一帧），
 // 录进去的鼠标怎么动都是一顿一顿的。所以鼠标不在页面里画：这里只记下每次移动（何时、从哪到哪、多久）
@@ -120,6 +127,11 @@ async function startShot(n) {
 
 await page.goto(URL);
 await page.waitForTimeout(2500);
+// 录之前市场看板有几款：采纳后要等它加一，镜 13 和镜 20 的画面也按这两个数写
+const boardGames = () => page.evaluate(() => fetch("/api/board").then((r) => r.json()).then((d) => d.games ?? null).catch(() => null));
+const BOARD_BEFORE = await boardGames();
+if (!BOARD_BEFORE) throw new Error("读不到市场看板的款数：/api/board");
+console.log(`看板现在 ${BOARD_BEFORE} 款`);
 await page.mouse.move(mouse.x, mouse.y);
 await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, everyNthFrame: 1 });
 await page.waitForTimeout(500);
@@ -151,6 +163,8 @@ await moveTo(1420, 780, 0.8);
 const began = now();
 await page.waitForFunction(() => !!document.querySelector(".res"), null, { timeout: 60000 });
 const QUERY_SECS = Math.round(now() - began);
+for (let i = 0; i < 20 && !RESULT; i++) await page.waitForTimeout(250);
+if (!RESULT) throw new Error("没拿到结果页的估算（/api/game）");
 // 等查询的这一段在录制钟上的起止（帧的 at 用同一把尺）
 const waitFrom = began - clock0 - offset;
 const waitTo = now() - clock0 - offset;
@@ -191,7 +205,17 @@ await page.waitForTimeout(600);
 await clickOn("#admBtn", 0.5);
 await page.waitForSelector('#adTbl button[data-a="采纳"]');
 await until(word(19, "反馈状态"));
+// 审核页滑进来时按钮还在动：等它停稳再点；点完按钮没变成结果（没点中）就再点
+const adopt = page.locator('#adTbl button[data-a="采纳"]').first();
+await page.waitForTimeout(600);
 await clickOn('#adTbl button[data-a="采纳"]', 0.6);
+for (let i = 0; i < 3 && (await adopt.count()) > 0; i++) {
+  await page.waitForTimeout(800);
+  if ((await adopt.count()) === 0) break;
+  console.warn("采纳没点中，再点一次");
+  await clickOn('#adTbl button[data-a="采纳"]', 0.3);
+}
+if ((await adopt.count()) > 0) throw new Error("采纳点了 4 次都没生效");
 await page.waitForTimeout(1500);  // 看清“采纳”变成结果
 await startShot(20);
 
@@ -201,11 +225,13 @@ const pause0 = now();
 await clickOn("#admBtn", 0.3);
 await page.waitForTimeout(800);
 console.log("等看板重算……");
-for (let i = 0; i < 60; i++) {
-  const n = await page.evaluate(() => fetch("/api/board").then((r) => r.json()).then((d) => d.games ?? null).catch(() => null));
-  if (n && n > 11801) break;
-  await page.waitForTimeout(5000);
+let BOARD_AFTER = null;
+for (let i = 0; i < 60 && !BOARD_AFTER; i++) {
+  const n = await boardGames();
+  if (n && n > BOARD_BEFORE) BOARD_AFTER = n;
+  else await page.waitForTimeout(5000);
 }
+if (!BOARD_AFTER) throw new Error(`看板 5 分钟内没有重算（还是 ${BOARD_BEFORE} 款）`);
 await page.reload();
 await page.waitForTimeout(2500);
 await page.mouse.move(mouse.x, mouse.y);
@@ -241,7 +267,7 @@ if (saved > 0) {
   shift -= saved;
   console.log(`等待快进 ${(1 / k).toFixed(1)} 倍，省下 ${saved.toFixed(1)} 秒`);
 }
-writeFileSync(join(buildDir, "rec_shots.json"), JSON.stringify({ lens, query_secs: QUERY_SECS, fast: saved > 0 ? +(1 / (room / (waitTo - waitFrom))).toFixed(1) : 1 }));
+writeFileSync(join(buildDir, "rec_shots.json"), JSON.stringify({ lens, board: { before: BOARD_BEFORE, after: BOARD_AFTER }, result: RESULT, query_secs: QUERY_SECS, fast: saved > 0 ? +(1 / (room / (waitTo - waitFrom))).toFixed(1) : 1 }));
 console.log("每镜实际长度：", lens);
 recording = false;
 await cdp.send("Page.stopScreencast");

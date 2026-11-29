@@ -190,6 +190,8 @@ def save_estimate(sample_id, reviews, parts, label):
             )
         my.commit()
         logger.info("写入估算 %s：%d 份", sample_id, round(parts["units"]))
+        # 查询那一步跑完时估算还没写，那时重算的看板不含这一款（v_market 没真值时要估算值），这里再算一次
+        board.refresh_in_background()
     except Exception:
         my.rollback()
         logger.exception("写入估算失败，已回滚：%s", sample_id)
