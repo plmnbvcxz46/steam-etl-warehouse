@@ -7,10 +7,9 @@
 # 没有配音：整片垫背景音乐（music/in-the-lobby.ogg，CC0），循环，开头淡入、结尾淡出。
 #
 # 先录好（在 video/build 里）：
-#   node ../tools/render.mjs . 1-15 --script
+#   node ../tools/render.mjs . 1-20 --script     （镜 16–20 要先跑 record.mjs，见它开头；没录时先录 1-15）
 #   node ../tools/render.mjs . 1-4 --code
 #   node ../tools/render.mjs . 1-28 --skip 25
-#   node ../tools/render.mjs . 16-20 --script     （先跑 record.mjs，见它开头）
 # 再跑：bash ../tools/assemble.sh .
 set -euo pipefail
 BUILD=$(realpath "$1")
@@ -21,8 +20,11 @@ cd "$BUILD"
 
 # 05 查询：录屏缩到 1440×810，贴进纸面上的框（query.js 的 REC），标题卡收走时淡入
 QUERY=""
-if [ -f script_16-20.mp4 ] && [ -f query_raw.mp4 ]; then
-  ffmpeg -y -loglevel error -i script_16-20.mp4 -i query_raw.mp4 -filter_complex \
+if [ -f shots2/shot20.mp4 ] && [ -f query_raw.mp4 ]; then
+  # 镜 16–20 的纸面直接从各镜的文件拼，不管当初是分几段录的
+  for n in 16 17 18 19 20; do echo "file '$BUILD/shots2/shot$n.mp4'"; done > query_paper.txt
+  ffmpeg -y -loglevel error -f concat -safe 0 -i query_paper.txt -c copy query_paper.mp4
+  ffmpeg -y -loglevel error -i query_paper.mp4 -i query_raw.mp4 -filter_complex \
     "[1:v]scale=1440:810:flags=lanczos,format=yuva420p,fade=t=in:st=1.8:d=0.4:alpha=1[r];[0:v][r]overlay=70:96:shortest=1,format=yuv420p[v]" \
     -map "[v]" -c:v libx264 -preset medium -crf 17 -r 60 query_part.mp4
   QUERY="$BUILD/query_part.mp4"
@@ -47,4 +49,4 @@ ffmpeg -y -loglevel error -i final_silent.mp4 -stream_loop -1 -i "$HERE/../audio
   "[1:a]loudnorm=I=-24:TP=-3,aresample=48000,atrim=duration=$SECS,afade=t=in:d=2,afade=t=out:st=$FADE:d=4[a]" \
   -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 160k -shortest final.mp4
 rm final_silent.mp4
-echo "成片：$BUILD/final.mp4（$(awk -v s="$SECS" 'BEGIN { printf "%d 分 %.0f 秒", int(s / 60), s % 60 }')）"
+echo "成片：$BUILD/final.mp4（$(awk -v s="$SECS" 'BEGIN { s = int(s + 0.5); printf "%d 分 %d 秒", int(s / 60), s % 60 }')）"

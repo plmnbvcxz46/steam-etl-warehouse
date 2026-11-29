@@ -318,7 +318,7 @@ function drawMarket(ctx, t) {
         out += 1;
       });
     });
-    riseSegs(ctx, numUnit(rolled(11801, ramp(t, BW.start - 0.3, BW.start + 0.8)), "款", 56, COLOR.acc), 1180, 760, ramp(t, BW.start - 0.3, BW.start + 0.1));
+    riseSegs(ctx, numUnit(rolled(STORY.rec.board.before, ramp(t, BW.start - 0.3, BW.start + 0.8)), "款", 56, COLOR.acc), 1180, 760, ramp(t, BW.start - 0.3, BW.start + 0.1));
     riseSegs(ctx, [cjk("一款一行", 24, COLOR.dim)], 1180, 806, ramp(t, BW.start - 0.2, BW.start + 0.2));
   });
 }
