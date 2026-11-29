@@ -3,7 +3,10 @@
 #
 # 用法（仓库根目录，需要环境变量 DASHSCOPE_API_KEY；两个包临时拉，不装进项目环境）：
 #   uv run --no-project --with dashscope --with numpy python video/tools/voice.py video/build 1-28
-# 产出 build/voice/shotNN.wav 和 shotNN.json。文字和参数都没变的镜不重新合成，只重算时刻；
+#   加 --script 配 script.md 那一片（背景、爬取、数仓、查询，镜 1–20），存进 build/voice2/
+#   加 --code 配代码镜 C1–C4（镜号写 1-4），存进 build/voice3/
+# 产出 build/voice/shotNN.wav 和 shotNN.json（三片镜号会重，所以分三个文件夹，和 render.mjs 对应）。
+# shotNN.raw.wav 是合成的原样；shotNN.wav 是按 PAUSES 插过停顿的，render.mjs 用它。只改 PAUSES 不重新合成。文字和参数都没变的镜不重新合成，只重算时刻；
 # 要重配某镜就删掉它的两个文件。重配过的镜必须重录画面。
 import difflib
 import json
@@ -22,19 +25,76 @@ RATE = 1.0    # 语速：试听时选过 1.10，放进画面里偏快
 PITCH = 0.93  # 音高：原声偏幼，调低一点
 SAMPLE_RATE = 48000
 
+# 送去合成时换个写法的词：小写连写的英文会被当成一个词拼读（sqlite、etl 都念错了），
+# 拆成字母就逐个念。只改送去合成的文字，字幕和屏幕字照原文
+SPEAK = {"SQLite": "S Q Lite", "etl_log": "E T L log", "v_market": "v market", "PyMySQL": "派 MySQL"}
 
-def read_narration():
-    """script.md 第三板块（建模预测）的分镜表每行：| 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |，取镜号和配音。"""
+# 念到某句后停一下（秒）：(片, 镜) → [(停在哪句后面, 停多久)]。画面要的时间比旁白长时用，
+# 停顿插在这句之后的静音里，后面的字和动作整体往后挪
+PAUSES = {
+    # 数仓镜 15：六张 FineBI 图每张一句，句间停一下，每张能停够看清
+    # 第一张、第五张这句短，结论出来就换图，多停一点
+    ("script", 15): [("十到二十美元的市场最大；", 2.4), ("多人和开放世界单款卖得好；", 1.6),
+                     ("卖得好的游戏常在大促降到半价左右；", 1.6), ("九、十月上架优于六月；", 1.6), ("耐玩的游戏卖得好；", 2.4)],
+    # 查询镜 19：念完填表这句，网页还要回首页、登录、打开审核页；等审核页出来再念“管理员采纳后”。
+    # 秒数按 record.mjs 报的“网页比旁白慢”来定
+    ("script", 19): [("提交后等待审核。", 3.5)],
+}
+
+
+def speakable(text):
+    for word, spoken in SPEAK.items():
+        text = text.replace(word, spoken)
+    # 换完两个汉字中间夹着空格（“装载用 派”）会被念成停顿，去掉
+    return re.sub(r"(?<=[一-鿿]) (?=[一-鿿])", "", text)
+
+
+def read_narration(part):
+    """取镜号和旁白，和 render.mjs 的 readStoryboard 读法一致。
+    film：第三板块（建模预测）的分镜表每行 | 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |；
+    script、code：“**镜 N（…）**”（代码镜是“**镜 CN**”）下面一行“- 旁白：……”。"""
     shots = {}
-    for line in (HERE.parent / "script.md").read_text(encoding="utf8").splitlines():
-        if not re.match(r"^\|\s*\d+\s*\|\s*\d+\s*\|", line):
-            continue
-        cells = [c.strip() for c in line.split("|")[1:-1]]
-        shots[int(cells[0])] = cells[4]
+    lines = (HERE.parent / "script.md").read_text(encoding="utf8").splitlines()
+    if part == "film":
+        for line in lines:
+            if not re.match(r"^\|\s*\d+\s*\|\s*\d+\s*\|", line):
+                continue
+            cells = [c.strip() for c in line.split("|")[1:-1]]
+            shots[int(cells[0])] = cells[4]
+        return shots
+    prefix = "C" if part == "code" else ""
+    n = None
+    for line in lines:
+        head = re.match(r"^\*\*镜 (C?)(\d+)", line)
+        if head:
+            n = int(head[2]) if head[1] == prefix else None
+        voice = re.match(r"^- 旁白：(.+)$", line)
+        if voice and n is not None:
+            shots[n] = voice[1].strip()
     return shots
 
 
 # ---------- 合成 ----------
+
+def insert_pauses(text, pauses, samples, times, voiced_end):
+    """在 text 的几句后面插静音：插在这句之后最近的一段静音中间，后面的时刻整体后挪。"""
+    voiced = loudness(samples) > 300
+    gaps = silences(voiced, min_len=3)
+    cuts = []
+    for after, secs in pauses:
+        if after not in text:
+            raise RuntimeError(f"PAUSES 里的“{after}”不在旁白里：{text}")
+        k = text.index(after) + len(after)  # 停顿后第一个字
+        near = [(a, b) for a, b in gaps if b >= times[k - 1] and a <= times[k] + 0.3]
+        at = (near[0][0] + near[0][1]) / 2 if near else times[k]
+        cuts.append((at, k, secs))
+    for at, k, secs in sorted(cuts, reverse=True):
+        i = int(round(at * SAMPLE_RATE))
+        samples = np.concatenate([samples[:i], np.zeros(int(round(secs * SAMPLE_RATE)), np.int16), samples[i:]])
+        times = times[:k] + [t + secs for t in times[k:]]
+        voiced_end += secs
+    return samples, times, voiced_end
+
 
 def synthesize(text):
     """流式合成一镜，返回 (16 位 PCM, 带时间戳的词)。音频和时间戳必须来自同一次调用。"""
@@ -175,43 +235,57 @@ def align(text, words, samples):
 
 # ---------- 主流程 ----------
 
+def write_wav(path, pcm):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(pcm)
+
+
 def main():
     build = Path(sys.argv[1])
     first, last = map(int, sys.argv[2].split("-"))
-    out_dir = build / "voice"
+    part = "code" if "--code" in sys.argv else "script" if "--script" in sys.argv else "film"
+    out_dir = build / {"film": "voice", "script": "voice2", "code": "voice3"}[part]
     out_dir.mkdir(parents=True, exist_ok=True)
     params = {"model": MODEL, "voice": VOICE, "rate": RATE, "pitch": PITCH}
 
-    for n, text in read_narration().items():
+    for n, text in read_narration(part).items():
         if not first <= n <= last:
             continue
         wav_path = out_dir / f"shot{n:02d}.wav"
+        raw_path = out_dir / f"shot{n:02d}.raw.wav"
         json_path = out_dir / f"shot{n:02d}.json"
+        spoken = speakable(text)
         old = json.loads(json_path.read_text(encoding="utf8")) if json_path.exists() else None
-        if old and wav_path.exists() and old["text"] == text and old["params"] == params:
+        if old and not raw_path.exists() and wav_path.exists() and "pauses" not in old:
+            wav_path.replace(raw_path)  # 加停顿以前合成的：那时的 shotNN.wav 就是原样
+        if old and raw_path.exists() and old.get("spoken", old["text"]) == spoken and old["params"] == params:
             words = old["words"]
-            with wave.open(str(wav_path)) as w:
+            with wave.open(str(raw_path)) as w:
                 pcm = w.readframes(w.getnframes())
             made = "沿用"
         else:
-            pcm, words = synthesize(text)
-            with wave.open(str(wav_path), "wb") as w:
-                w.setnchannels(1)
-                w.setsampwidth(2)
-                w.setframerate(SAMPLE_RATE)
-                w.writeframes(pcm)
+            pcm, words = synthesize(spoken)
+            write_wav(raw_path, pcm)
             # 先把原始时间戳存下，下面对时间出错时不用重新合成（花钱）
-            json_path.write_text(json.dumps({"text": text, "params": params, "words": words}, ensure_ascii=False), encoding="utf8")
+            json_path.write_text(json.dumps({"text": text, "spoken": spoken, "params": params, "words": words}, ensure_ascii=False), encoding="utf8")
             made = "合成"
         samples = np.frombuffer(pcm, np.int16)
-        times, start, end, scale, pauses = align(text, words, samples)
+        times, start, end, scale, checked = align(text, words, samples)
+        pauses = PAUSES.get((part, n), [])
+        if pauses:
+            samples, times, end = insert_pauses(text, pauses, samples, times, end)
+        write_wav(wav_path, samples.tobytes())
         duration = len(samples) / SAMPLE_RATE
         json_path.write_text(json.dumps({
-            "text": text, "params": params, "duration": duration,
+            "text": text, "spoken": spoken, "params": params, "pauses": pauses, "duration": duration,
             "voiced_start": start, "voiced_end": end, "scale": scale,
             "times": [round(t, 3) for t in times], "words": words,
         }, ensure_ascii=False), encoding="utf8")
-        print(f"镜 {n}：{made}，音频 {duration:.2f} 秒，{start:.2f}–{end:.2f} 秒有声，时间戳缩放 {scale:.3f}，标点对上停顿 {pauses}")
+        extra = f"，插停顿 {sum(s for _, s in pauses):.1f} 秒" if pauses else ""
+        print(f"镜 {n}：{made}，音频 {duration:.2f} 秒，{start:.2f}–{end:.2f} 秒有声，时间戳缩放 {scale:.3f}，标点对上停顿 {checked}{extra}")
 
 
 if __name__ == "__main__":

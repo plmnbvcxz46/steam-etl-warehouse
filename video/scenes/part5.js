@@ -260,6 +260,7 @@ function drawFitBox5(ctx, t) {
   const frame = ease.outQuint(ramp(t, start, start + 0.45));
   growLine(ctx, [[x0, y0], [x0, y1], [x1, y1]], frame, { color: COLOR.dim, width: 2, cap: "butt" });
   riseSegs(ctx, [cjk("评测者时长", 22, COLOR.dim)], (x0 + x1) / 2, y1 + 36, ramp(t, start + 0.1, start + 0.4), 0, "center");
+  riseSegs(ctx, [cjk("人均小时", 22, COLOR.dim)], x0 + 12, y0 + 6, ramp(t, start + 0.1, start + 0.4));
 
   // 点从左往右扫进来
   const sweep = ramp(t, start + 0.15, start + 0.95);
@@ -295,6 +296,7 @@ function drawFitBox5(ctx, t) {
   ctx.scale(pop, pop);
   riseSegs(ctx, [num(String(DATA.fusion.n_with_b), BIG, COLOR.acc), disp(" 款", 40, COLOR.acc)], 0, 0, countIn, exit);
   ctx.restore();
+  riseSegs(ctx, [cjk("有在线人数", 24, COLOR.dim)], COUNT5.x, COUNT5.y - BIG - 14, countIn, exit);
 }
 
 // ---------- 镜 18–21：按评测数分档的两栏图 ----------
