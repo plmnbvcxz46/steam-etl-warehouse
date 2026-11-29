@@ -1,5 +1,5 @@
 %% 数据流向图。导出 PNG（在仓库根目录）：
-%% npx -p @mermaid-js/mermaid-cli mmdc -i docs/diagrams/dataflow.mmd -o docs/diagrams/数据流向图.png -s 2 --size 2300 -b white
+%% npx -p @mermaid-js/mermaid-cli mmdc -i docs/diagrams/dataflow.mmd -o docs/diagrams/数据流向图.png -s 2 --size 2300 -b white -t default
 flowchart TB
     subgraph S1["阶段一：采集（crawler/）"]
         direction LR
@@ -36,7 +36,8 @@ flowchart TB
         M9 --> M4[("result_cv_*")]
         M4 --> M8["viz/ 图表"]
         M1 & M3 --> M5["融合<br/>按评测数分档加权"]
-        M5 --> M6["校准<br/>校准集 · 留一法 · 80% 预测区间"]
+        M5 --> M6["校准<br/>留一法 · 80% 预测区间"]
+        MC["校准集"] --> M6
         M6 --> M7[("冻结模型<br/>frozen.joblib")]
     end
 
