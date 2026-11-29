@@ -2,7 +2,7 @@
 
 做答辩 PPT、视频和讲稿时用的底稿，按“提出问题 → 看图 → 得出结论 → 引出下一个问题”的顺序，一层层讲清项目的思路。第 1 节是出发点；第 2–15 节是预测，原项目做的，原稿是 [archive/PRESENTATION.md](archive/PRESENTATION.md)；第 16–20 节是分析，这次做的：ETL、数仓、FineBI、现场查询和反馈审核，原稿是 [archive/PRESENTATION_warehouse.md](archive/PRESENTATION_warehouse.md)。
 
-设计细节见 [DEVELOPMENT.md](DEVELOPMENT.md)（预测在第 2–8 节，分析在第 9–13 节），决策过程见 [devlog.md](devlog.md)，公式推导见 [archive/DERIVATIONS.md](archive/DERIVATIONS.md)。
+设计细节见 [DEVELOPMENT.md](DEVELOPMENT.md)（预测在第 2–8 节，分析在第 9–12 节），决策过程见 [devlog.md](devlog.md)，公式推导见 [archive/DERIVATIONS.md](archive/DERIVATIONS.md)。
 
 结构图用 Mermaid 直接写在文中，GitHub 和 PyCharm 的 Markdown 预览都能显示（PyCharm 要在 Markdown 设置里打开 Mermaid）；做 PPT 时导出成图片。预测部分的图在 `figures/`，FineBI 的数据图是看板截图，放在 `docs/img/`。
 
@@ -1469,7 +1469,7 @@ flowchart TB
 
 ## 17. MySQL
 
-讲数仓在 MySQL 里怎么落：建表、装载、给 FineBI 用的视图和数据集。建表和装载的规则见 [DEVELOPMENT.md](DEVELOPMENT.md) 第 12 节，`python -m warehouse` 一条命令跑完。
+讲数仓在 MySQL 里怎么落：建表、装载、给 FineBI 用的视图和数据集。建表和装载的规则见 [DEVELOPMENT.md](DEVELOPMENT.md) 第 9 节，`python -m warehouse` 一条命令跑完。
 
 给 FineBI 的数据分两种：5 个写成 SQL 视图，3 个在 FineBI 里用自助数据集建。价格档、标签、上架月份这三张图只是连一两张表再分组，FineBI 自己就能做；其余五个要用窗口函数、对 170 万行的 `fact_review` 求中位数，或者分好几步算，放在 SQL 里。下面各节和第 18 节的数都是在 MySQL 里跑出来的。
 

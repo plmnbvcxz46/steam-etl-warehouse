@@ -1,4 +1,4 @@
-"""管理员审核反馈：采纳或驳回 fact_feedback 里"待核实"的一条，规则见 docs/DEVELOPMENT.md 第 10 节。
+"""管理员审核反馈：采纳或驳回 fact_feedback 里"待核实"的一条，规则见 docs/DEVELOPMENT.md 10.4 节。
 
 采纳一条带真值的反馈分三步：
 1. MySQL 一个事务：反馈改成"采纳"；fact_sales 里恰好有 (appid, report_date) 这一行就写进它的 truth_value。
