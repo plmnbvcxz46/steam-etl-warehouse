@@ -4,8 +4,8 @@
 // 这段等待不进片子：镜 20 单独录一段，接在镜 19 后面。
 //
 // 用法（在仓库根目录，先 python -m web 起好网站，先备份数据：录的时候会真的写库）：
-//   node slides/video/render.mjs slides/video/build 16-20 --script --timeline slides/video/build/timeline2.json
-//   node slides/video/record.mjs slides/video/build
+//   node video/tools/render.mjs video/build 16-20 --script --timeline video/build/timeline2.json
+//   node video/tools/record.mjs video/build
 // 得到 build/query_raw.mp4，长度正好是镜 16–20，1536×864。
 
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";

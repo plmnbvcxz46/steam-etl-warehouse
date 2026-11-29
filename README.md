@@ -22,7 +22,7 @@ steamsales-warehouse/
 ├── tests/                  测试，按 etl/、model/、web/ 分
 ├── data/                   数据库、冻结模型、日志、外部原件
 ├── docs/                   设计、讲稿、决策记录；figures/ 是模型训练图和 FineBI 截图
-└── slides/                 讲解视频
+└── video/                  讲解视频：script.md 是剧本，scenes/ 画面，tools/ 制作脚本，audio/ 声音
 ```
 
 数据库 `data/steam.db` 和冻结模型 `data/models/frozen.joblib` 不入 git。
