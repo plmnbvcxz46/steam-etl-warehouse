@@ -251,21 +251,21 @@
 - 五折结果（9623 款，211 列）：0.703 / 45.3%，明显好过线性回归的 0.824 / 36.3%。DEVELOPMENT 4.1 节把三种方法的成绩改成表格。
 - 下一步比较参数：先看树的棵数和五折误差的关系，再比较树的大小。
 - 三种方法的对比要画成图，不在命令行打表。按“viz 只读 result 表”，新增 `result_cv_scores`（成绩，一种做法一行）和 `result_cv_predictions`（每款预测，只有画误差分布的比较才写），先写进 DEVELOPMENT 2.2。字段按“现在有谁读”筛：参数 JSON、门槛、跑的时刻、折号都先不存，用到再加。
-- 两张表已实现：建表和 `save_experiment` 放在 `analysis/evaluation.py`（评估这条线读样本、分折、打分、存成绩都在一个文件）。`python -m analysis.signal_a` 跑三种方法写入 `methods`，`python -m viz.method_comparison` 只读表画 `figures/method_comparison.png`：上半张是估计 ÷ 真值的分布，下半张是命中率和均方根误差。
+- 两张表已实现：建表和 `save_experiment` 放在 `analysis/evaluation.py`（评估这条线读样本、分折、打分、存成绩都在一个文件）。`python -m analysis.signal_a` 跑三种方法写入 `methods`，`python -m viz.method_comparison` 只读表画 `figures/model/method_comparison.png`：上半张是估计 ÷ 真值的分布，下半张是命中率和均方根误差。
 
 ## 2026-11-14（树模型参数比较）
 
 - 分支 `feat/tree-params`。新文件 `analysis/tree_params.py`：每折种到最大棵数，用 `staged_predict` 一次取出各棵数的预测；种到第 n 棵时的预测和只种 n 棵的模型完全一样（默认参数 100 棵这一点核对为 0.7031、45.3%，与原来一致）。三组比较只写成绩表：`tree_size`（15、31、63 片叶子）、`learning_rate`（0.1、0.05）、`min_leaf`（20、50、100 款），全部约 3 分钟。
 - 各曲线最低点都在默认值 0.005 以内，按事先的规则应保留默认。用户看图觉得学习率 0.05 和每片至少 100 款明显更低（纵轴放大了差距）。换 5 种分折方式重跑三组：默认参数自己就在 0.7006 到 0.7075 之间浮动；学习率 0.05、400 棵 5 次都比默认好，平均低约 0.004，命中率也都更高；每片至少 100 款命中率 3 次比默认差。改用“5 种分折都更好才换”，看过结果才改的标准，DEVELOPMENT 里照实写明。
 - 选定学习率 0.05、400 棵，其余默认，写成 `signal_a.TREE_PARAMS`。三种方法重跑：树模型 0.701、46.3%。调参只带来约 0.003，误差主要卡在特征说不清的游戏上。
-- 检验写进仓库：`make_folds` 加种子参数，`tree_params.compare_fold_seeds` 写 `experiment = fold_seeds`，重跑与临时脚本一位不差。`viz/tree_params.py` 画 `figures/tree_params.png`：上排三条参数曲线，星号是选定点；下排是 5 个种子下两组候选比默认好多少。每片至少 100 款的误差多数更低，但命中率 3 次低于默认，下排两张一起看才说得清为什么不选它。
+- 检验写进仓库：`make_folds` 加种子参数，`tree_params.compare_fold_seeds` 写 `experiment = fold_seeds`，重跑与临时脚本一位不差。`viz/tree_params.py` 画 `figures/model/tree_params.png`：上排三条参数曲线，星号是选定点；下排是 5 个种子下两组候选比默认好多少。每片至少 100 款的误差多数更低，但命中率 3 次低于默认，下排两张一起看才说得清为什么不选它。
 
 ## 2026-11-14（特征按组重要性）
 
 - 分支 `feat/feature-importance`。原计划“按组拿掉重训比较”加“特征重要性”两件事，合成一件：按组打乱的重要性，每折只训练一次，比拿掉重训快得多。`HistGradientBoostingRegressor` 不自带重要性，按切分次数算的又偏向取值多的列，所以用打乱法。
 - `analysis/feature_importance.py`：8 组（游戏年龄、Steam 内购买占比、价格 5 列、语言 9 列、标签 192 列、时长、评测数、好评率），分组时核对每列恰好属于一组；组内几列共用一种打乱顺序。5 种分折各跑一遍，约 45 秒，不打乱时的成绩与 `fold_seeds` 里 `lr_0.05` 的一位不差。
 - 8 组在 5 种分折下打乱后都变差。游戏年龄打乱后误差 0.925、命中率 33.8%，比线性回归还差；最弱的好评率也有 0.729、43.1%，涨幅约为分折波动的好几倍，也大于此前没采用的新特征组合的收益（0.022）。
-- `viz/feature_importance.py` 画 `figures/feature_importance.png`。先画差值的条形图，用户要看到“从多少变成多少”，改成画原值：每组一条线段从不打乱的成绩画到打乱后的，竖线标出不打乱（0.700、45.6%）和固定倍数（1.018、26.1%）。条形图要从 0 画起，0.700 和 0.729 看不出差别，所以用线段。
+- `viz/feature_importance.py` 画 `figures/model/feature_importance.png`。先画差值的条形图，用户要看到“从多少变成多少”，改成画原值：每组一条线段从不打乱的成绩画到打乱后的，竖线标出不打乱（0.700、45.6%）和固定倍数（1.018、26.1%）。条形图要从 0 画起，0.700 和 0.729 看不出差别，所以用线段。
 
 ## 2026-11-15（评测数门槛）
 
@@ -423,7 +423,7 @@
 ## 2026-11-17（讲解视频第五段）
 
 - 第五段（镜 17–22，第二路估计与融合）做成 demo 定下，代码在 `slides/video/part5.js`，1 分 8 秒。
-- 取数在 `export_data.py` 的 fusion：分档成绩直接用 `viz.fusion_by_reviews` 的 scores_by_bin，和 figures/fusion_by_reviews_with_b.png 一致；两组总成绩、误差相关系数（0.154）、每档 A 的占比按五折预测现算。分镜稿镜 17–22 的数全部和库一致。
+- 取数在 `export_data.py` 的 fusion：分档成绩直接用 `viz.fusion_by_reviews` 的 scores_by_bin，和 figures/model/fusion_by_reviews_with_b.png 一致；两组总成绩、误差相关系数（0.154）、每档 A 的占比按五折预测现算。分镜稿镜 17–22 的数全部和库一致。
 - 镜 17 的例子游戏是 Stardew Valley，31 个月的玩家小时加起来和样本表的总小时一致（导数据时 assert 核对）。
 - 镜 22 的两张对比表改成两组柱子，只比估对比例：有信号 B 的 3722 款 53.1% → 63.5%，全部 9623 款 46.2% → 50.2%。
 - 本分支讲解稿第 10.5、11.3 节还是重跑前的数（如 0.604、63.0%、50.4%），这次没动，等成绩重跑的分支合并后再对齐。

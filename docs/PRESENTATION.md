@@ -54,7 +54,7 @@ flowchart LR
 ## 3. k 存在吗
 
 - **要回答的问题**：评测数和玩家数是不是大致成正比？
-- **图**：评测数与真实玩家数散点图，`figures/reviews_vs_players.png`，由 `python -m viz.reviews_vs_players` 生成。
+- **图**：评测数与真实玩家数散点图，`figures/model/reviews_vs_players.png`，由 `python -m viz.reviews_vs_players` 生成。
 
 **怎么读坐标**
 
@@ -118,7 +118,7 @@ flowchart LR
 
 ### 5.1 评测数太少
 
-- **图**：按评测数分档的 k 波动图，`figures/k_by_reviews.png`，由 `python -m viz.k_by_reviews` 生成。
+- **图**：按评测数分档的 k 波动图，`figures/model/k_by_reviews.png`，由 `python -m viz.k_by_reviews` 生成。
 
 **怎么读图**
 
@@ -905,7 +905,7 @@ ITAD 有时漏记“恢复原价”，本来两周的折扣在数据里一直打
 ## 9. 信号 A：怎么从样本学出 k
 
 - **要回答的问题**：样本表有了，怎么让电脑从一万款游戏里学出“什么样的游戏 k 大、什么样的 k 小”？怎么证明它真学到了东西？
-- **图**：三种方法对比 `figures/method_comparison.png`（先运行 `python -m analysis.signal_a`，再运行 `python -m viz.method_comparison`）；参数比较 `figures/tree_params.png`（先运行 `python -m analysis.tree_params`，再运行 `python -m viz.tree_params`）。
+- **图**：三种方法对比 `figures/model/method_comparison.png`（先运行 `python -m analysis.signal_a`，再运行 `python -m viz.method_comparison`）；参数比较 `figures/model/tree_params.png`（先运行 `python -m analysis.tree_params`，再运行 `python -m viz.tree_params`）。
 
 9.1 到 9.3 讲怎么做，9.4 讲结果。
 
@@ -1015,7 +1015,7 @@ $$
 
 ### 9.4 结果
 
-**三种方法对比**：`figures/method_comparison.png`，评测 10 条以上的 9623 款，三种方法用同一套五折。
+**三种方法对比**：`figures/model/method_comparison.png`，评测 10 条以上的 9623 款，三种方法用同一套五折。
 
 | 方法 | 用了多少列特征 | 均方根误差 | ±30% 命中率 |
 | --- | --- | --- | --- |
@@ -1028,7 +1028,7 @@ $$
 - **每一步的收益**：看特征但只会简单相加（线性回归），命中率从 26.1% 升到 36.3%；再学会条件组合（树模型），升到 46.2%。两步各约 10 个百分点。
 - **尾巴还在**：树模型两侧的尾巴最低，但没有消失，仍有游戏被估错 3 倍以上。
 
-**参数比较**：`figures/tree_params.png`。
+**参数比较**：`figures/model/tree_params.png`。
 
 - **上排三张**：横轴是树的数量，纵轴是均方根误差，每条线是一种参数取值。圆圈是默认参数的点（31 片叶子、100 棵、每片叶子至少 20 款，误差 0.704），灰带是它上下 0.005 的范围，星号是最后选定的点。
 - **上排读出什么**：只有学习率 0.05 的最低点刚好落到灰带下沿外面（比默认低 0.0051），其余都在灰带里，换参数带来的差别大约 0.005。
@@ -1048,7 +1048,7 @@ $$
 ## 10. 模型靠什么估 k：特征重要性
 
 - **要回答的问题**：模型学会了估 k，它主要靠哪些信息？第 6 节问的“k 受什么影响”，答案是什么？每组特征放进来都有用吗？
-- **图**：`figures/feature_importance.png`，先运行 `python -m analysis.feature_importance`，再运行 `python -m viz.feature_importance`。
+- **图**：`figures/model/feature_importance.png`，先运行 `python -m analysis.feature_importance`，再运行 `python -m viz.feature_importance`。
 
 ### 10.1 怎么量“重要”：把一组信息涂乱
 
@@ -1089,7 +1089,7 @@ $$
 ## 11. 信号 B：从在线人数估玩家数
 
 - **要回答的问题**：除了“评测数 × k”，还有没有另一条路估玩家数？它单独用有多准？
-- **图**：拟合图 `figures/signal_b_fit.png`（`python -m viz.signal_b_fit`）；A、B 对比 `figures/signal_b_comparison.png`（先运行 `python -m analysis.signal_a`、`python -m analysis.signal_b`，再运行 `python -m viz.signal_b_comparison`）。11.4 的规则是用早期探索版本的数据（约 2000 款）试出来的。
+- **图**：拟合图 `figures/model/signal_b_fit.png`（`python -m viz.signal_b_fit`）；A、B 对比 `figures/model/signal_b_comparison.png`（先运行 `python -m analysis.signal_a`、`python -m analysis.signal_b`，再运行 `python -m viz.signal_b_comparison`）。11.4 的规则是用早期探索版本的数据（约 2000 款）试出来的。
 
 ### 11.1 思路：总小时 ÷ 人均小时
 
@@ -1098,7 +1098,7 @@ $$
 - **总小时 $H$**：每个月的平均在线人数 × 这个月的小时数，就是这个月大家一共玩了多少小时；从有记录起每个月加起来。
 - **人均小时 $h$**：评测者写评测时玩了多久，取中位数（第 7.5 节抽样评测里已经有）。写完评测的人往往还会接着玩，所以不能直接用，要用训练集拟合一条直线换算：$\ln h = a + b \cdot \ln t_{\text{med}}$（一元线性回归，按最小二乘拟合）。全部 3722 款拟合出 $a \approx 0.23$、$b \approx 0.86$：评测者玩 1 小时的游戏，人均约 1.3 小时；10 小时的约 9 小时；100 小时的约 66 小时。越耐玩的游戏，坚持到写评测的人比普通玩家多玩得越多。
 - 训练时的 $h$ 是用答案算的（$H$ ÷ 真实玩家数），只用来求 $a$、$b$；估一款游戏时 $h$ 只由 $t_{\text{med}}$ 推出来，用不到答案。
-- **拟合图**：`figures/signal_b_fit.png`，一款游戏一个点，两条轴都是对数刻度、范围和比例相同。橙线是拟合的直线，灰色虚线是 $h = t$（直接拿评测者时长当人均时长）。橙线比虚线平：短游戏两条线差不多，越往右上橙线越低于虚线。
+- **拟合图**：`figures/model/signal_b_fit.png`，一款游戏一个点，两条轴都是对数刻度、范围和比例相同。橙线是拟合的直线，灰色虚线是 $h = t$（直接拿评测者时长当人均时长）。橙线比虚线平：短游戏两条线差不多，越往右上橙线越低于虚线。
 - **玩家数 = $H \div h$**。
 - 小算例：上架后两个月平均在线 100 人、50 人，各 30 天：$H = 100 \times 720 + 50 \times 720 = 108000$ 小时；人均 10 小时，就估成约 1.08 万人。
 
@@ -1152,7 +1152,7 @@ $$
 | 信号 A（树模型）   | 0.602      | 53.1%       |
 | 信号 B（在线人数） | 0.578      | 49.4%       |
 
-**对比图**：`figures/signal_b_comparison.png`，版式和第 9 节的三种方法对比相同。
+**对比图**：`figures/model/signal_b_comparison.png`，版式和第 9 节的三种方法对比相同。
 
 - **两条路差不多准**：B 的误差比 A 略小，命中率略低。
 - **分布图看错法**：A 的左尾巴更长（0.1 到 0.3 一段绿线一直在蓝线上面），偶尔严重低估，误差被这些大错拉高；B 的峰更宽、略偏 1 的左边，很多差一点没进命中带，命中率因此略低。
@@ -1166,7 +1166,7 @@ $$
 ## 12. 融合：两路合成一个估计
 
 - **要回答的问题**：两路怎么合起来？合起来多准？算不了 B 的游戏怎么办？
-- **图**：对比图 `figures/fusion_comparison_all.png`、`figures/fusion_comparison_with_b.png`（`python -m viz.fusion_comparison`）；按评测数分档 `figures/fusion_by_reviews_with_b.png`、`figures/fusion_by_reviews_all.png`（`python -m viz.fusion_by_reviews`）。两个画图命令都要先运行 `python -m analysis.signal_a`、`python -m analysis.signal_b`、`python -m analysis.fusion`。
+- **图**：对比图 `figures/model/fusion_comparison_all.png`、`figures/model/fusion_comparison_with_b.png`（`python -m viz.fusion_comparison`）；按评测数分档 `figures/model/fusion_by_reviews_with_b.png`、`figures/model/fusion_by_reviews_all.png`（`python -m viz.fusion_by_reviews`）。两个画图命令都要先运行 `python -m analysis.signal_a`、`python -m analysis.signal_b`、`python -m analysis.fusion`。
 
 ### 12.1 思路：谁平时准，多听谁的
 
@@ -1219,7 +1219,7 @@ $$
 ## 13. 校准：拿近年的真值再对一遍
 
 - **要回答的问题**：模型是在 2018 年的游戏上学的，用到近年的游戏上还准吗？不准的话怎么对正？对正之后有多准？
-- **图**：对比图 `figures/calibration_comparison_all.png`、`figures/calibration_comparison_with_b.png`（`python -m viz.calibration_comparison`）；倍数随年龄的变化 `figures/calibration_age.png`（`python -m viz.calibration_age`）。都要先运行 `python -m analysis.calibration`。
+- **图**：对比图 `figures/model/calibration_comparison_all.png`、`figures/model/calibration_comparison_with_b.png`（`python -m viz.calibration_comparison`）；倍数随年龄的变化 `figures/model/calibration_age.png`（`python -m viz.calibration_age`）。都要先运行 `python -m analysis.calibration`。
 
 ### 13.1 校准集：近年公布了真实销量的游戏
 
@@ -1254,7 +1254,7 @@ $$
 | 2 到 5 年 | 4.59 | 4.18 | 3.94 |
 | 5 年以上 | 5.23 | 4.91 | 4.06 |
 
-  画成图就是 `figures/calibration_age.png`：橙线（训练集的真值）一路往上，灰线（树模型原样）跟着它走，黑线（校准集的真值）基本是平的，校准后的绿线回到了黑线附近。树照旧规律把老游戏估高、刚上架的估低。打个比方：老师傅按老经验估价，“房子越老越值钱”，这条经验过时了；没法让他重新学艺，但可以在他报价之后加一道修正，“房龄每大一截就往下调一点”。树看不到近年的真值，整个流程里只有校准见过，所以纠正只能放在这里。
+  画成图就是 `figures/model/calibration_age.png`：橙线（训练集的真值）一路往上，灰线（树模型原样）跟着它走，黑线（校准集的真值）基本是平的，校准后的绿线回到了黑线附近。树照旧规律把老游戏估高、刚上架的估低。打个比方：老师傅按老经验估价，“房子越老越值钱”，这条经验过时了；没法让他重新学艺，但可以在他报价之后加一道修正，“房龄每大一截就往下调一点”。树看不到近年的真值，整个流程里只有校准见过，所以纠正只能放在这里。
 - **$\beta$ 说明了什么**：没有年龄项时 $\beta$ 只有 0.48，一条直线纠正不了年龄上的偏差，只能把树的估计整体压扁一半。加上年龄项后 $\beta$ 回到 0.93：把年龄这一处纠正掉，树的其余判断基本可以原样相信。
 - **年龄的下限取 30 天**：上架 1 天和 30 天取对数后差得很远，而刚上架几天的游戏只有几款，不设下限的话系数会被它们带着走。
 - **信号 B：只整体平移**。B 在近年游戏上平均只高估约 10%，减掉这个平均偏差就行。
@@ -1781,7 +1781,7 @@ FineBI 读 MySQL 里的视图和 FineBI 自助数据集，画销量和各个维�
 
 ### 18.1 销量分档
 
-![销量分档](img/finebi-1-sales-tier.png)
+![销量分档](../figures/finebi/finebi-1-sales-tier.png)
 
 百分比堆积条形图，读视图 `v_market`（17.1）。两根条都是 100%，从左到右是六个档，颜色由浅到深：
 
@@ -1804,7 +1804,7 @@ FineBI 读 MySQL 里的视图和 FineBI 自助数据集，画销量和各个维�
 
 ### 18.2 价格档
 
-![价格档](img/finebi-2-price.png)
+![价格档](../figures/finebi/finebi-2-price.png)
 
 气泡图，读数据集 `价格`（17.2）。一个泡是一个价格档：横轴是每款销量的中位数，代表一款游戏的竞争力，用对数刻度；纵轴是这一档所有游戏的玩家加起来，代表市场；泡的大小是游戏数，鼠标移上去显示款数。免费单独用灰色，其余是蓝色。免费和 $20–40 两个泡挨得近，标签一个放上、一个放下。
 
@@ -1833,7 +1833,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.3 标签
 
-![标签](img/finebi-3-tag.png)
+![标签](../figures/finebi/finebi-3-tag.png)
 
 矩形树图，读数据集 `标签`（17.3）。一个格子是一个标签，每款游戏取前 5 个标签。格子的面积是玩家数，一款游戏的玩家平分给它的几个标签，所有格子拼起来就是整个市场；颜色是每款销量的中位数，按 3000、5500、1 万、3 万、10 万分六段，越深单款越能卖（5500 约是整个市场的中位数）；鼠标移上去显示款数。399 个标签全部画出，FineBI 里可以加"前 N 个"过滤只看大标签，但截掉的部分不会并成"其他"，格子就拼不满市场了。
 
@@ -1864,7 +1864,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.4 打折
 
-![打折](img/finebi-4-discount.png)
+![打折](../figures/finebi/finebi-4-discount.png)
 
 热力图，读视图 `v_discount`（17.4）。只看上架 2–6 年的付费游戏，在 FineBI 里过滤：太新的还没来得及打折。行是一年打几次折，列是打折时平均降价多少，格子的颜色是每款销量的中位数，越深越能卖；鼠标移上去显示款数。款数不到 30 的格子置灰，颜色不作数，一共 3 格。
 
@@ -1891,7 +1891,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.5 上架月份
 
-![上架月份](img/finebi-5-month.png)
+![上架月份](../figures/finebi/finebi-5-month.png)
 
 上下两张柱状图，共用月份横轴，各用各的纵轴。
 
@@ -1926,7 +1926,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.6 游玩时长
 
-![游玩时长](img/finebi-6-playtime.png)
+![游玩时长](../figures/finebi/finebi-6-playtime.png)
 
 折线图，读视图 `v_playtime`（17.7）。横轴是评测者写评测时已经玩了几小时，取这款游戏的中位数，分七档；每档一个点，高度是每款销量的中位数，从几千到上百万，纵轴用对数刻度；鼠标移上去显示款数和玩家合计。七档从短到长有先后，连成线看得出一路往上；柱子放在对数轴上长短不代表大小，所以不用柱状图。只看评测至少 20 条的游戏，视图里已经过滤：评测太少，时长的中位数靠不住。
 
@@ -1955,7 +1955,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.7 语言
 
-![语言](img/finebi-7-language.png)
+![语言](../figures/finebi/finebi-7-language.png)
 
 热力图，读视图 `v_language`（17.8）。行是标签，列是语言，格子里是偏好倍数：这类游戏的玩家里这门语言占多少，除以这门语言在全市场占多少。1 是和平常一样；大于 1 偏蓝，这门语言的玩家偏爱这类游戏；小于 1 偏橙，不太玩。鼠标移上去显示款数和占比。
 
@@ -2201,17 +2201,17 @@ flowchart LR
 
 | 图                    | 文件                             | 生成命令                           | 用在哪一节 | 状态 |
 | ----------------------- | ---------------------------------- | ------------------------------------ | ------------ | ------ |
-| 评测数与真实玩家数    | `figures/reviews_vs_players.png` | `python -m viz.reviews_vs_players` | 3、4       | 已画 |
-| 按评测数分档的 k 波动 | `figures/k_by_reviews.png`       | `python -m viz.k_by_reviews`       | 4、5.1     | 已画 |
-| 三种方法对比          | `figures/method_comparison.png`  | `python -m viz.method_comparison`  | 9.4        | 已画 |
-| 树模型参数比较        | `figures/tree_params.png`        | `python -m viz.tree_params`        | 9.4        | 已画 |
-| 特征重要性            | `figures/feature_importance.png` | `python -m viz.feature_importance` | 10          | 已画 |
-| 信号 B 拟合           | `figures/signal_b_fit.png`        | `python -m viz.signal_b_fit`        | 11.1       | 已画 |
-| 信号 A、B 对比        | `figures/signal_b_comparison.png` | `python -m viz.signal_b_comparison` | 11.5       | 已画 |
-| 融合对比（全部游戏）  | `figures/fusion_comparison_all.png` | `python -m viz.fusion_comparison` | 12.3 | 已画 |
-| 融合对比（有 B）      | `figures/fusion_comparison_with_b.png` | `python -m viz.fusion_comparison` | 12.3 | 已画 |
-| 按评测数分档的融合（有 B） | `figures/fusion_by_reviews_with_b.png` | `python -m viz.fusion_by_reviews` | 12.3 | 已画 |
-| 按评测数分档的融合（全部游戏） | `figures/fusion_by_reviews_all.png` | `python -m viz.fusion_by_reviews` | 12.3 | 已画 |
-| 校准对比（全部游戏） | `figures/calibration_comparison_all.png` | `python -m viz.calibration_comparison` | 13.5 | 已画 |
-| 校准对比（两路都有） | `figures/calibration_comparison_with_b.png` | `python -m viz.calibration_comparison` | 13.5 | 已画 |
-| 倍数随游戏年龄的变化 | `figures/calibration_age.png` | `python -m viz.calibration_age` | 13.3 | 已画 |
+| 评测数与真实玩家数    | `figures/model/reviews_vs_players.png` | `python -m viz.reviews_vs_players` | 3、4       | 已画 |
+| 按评测数分档的 k 波动 | `figures/model/k_by_reviews.png`       | `python -m viz.k_by_reviews`       | 4、5.1     | 已画 |
+| 三种方法对比          | `figures/model/method_comparison.png`  | `python -m viz.method_comparison`  | 9.4        | 已画 |
+| 树模型参数比较        | `figures/model/tree_params.png`        | `python -m viz.tree_params`        | 9.4        | 已画 |
+| 特征重要性            | `figures/model/feature_importance.png` | `python -m viz.feature_importance` | 10          | 已画 |
+| 信号 B 拟合           | `figures/model/signal_b_fit.png`        | `python -m viz.signal_b_fit`        | 11.1       | 已画 |
+| 信号 A、B 对比        | `figures/model/signal_b_comparison.png` | `python -m viz.signal_b_comparison` | 11.5       | 已画 |
+| 融合对比（全部游戏）  | `figures/model/fusion_comparison_all.png` | `python -m viz.fusion_comparison` | 12.3 | 已画 |
+| 融合对比（有 B）      | `figures/model/fusion_comparison_with_b.png` | `python -m viz.fusion_comparison` | 12.3 | 已画 |
+| 按评测数分档的融合（有 B） | `figures/model/fusion_by_reviews_with_b.png` | `python -m viz.fusion_by_reviews` | 12.3 | 已画 |
+| 按评测数分档的融合（全部游戏） | `figures/model/fusion_by_reviews_all.png` | `python -m viz.fusion_by_reviews` | 12.3 | 已画 |
+| 校准对比（全部游戏） | `figures/model/calibration_comparison_all.png` | `python -m viz.calibration_comparison` | 13.5 | 已画 |
+| 校准对比（两路都有） | `figures/model/calibration_comparison_with_b.png` | `python -m viz.calibration_comparison` | 13.5 | 已画 |
+| 倍数随游戏年龄的变化 | `figures/model/calibration_age.png` | `python -m viz.calibration_age` | 13.3 | 已画 |

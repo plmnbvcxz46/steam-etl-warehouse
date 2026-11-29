@@ -169,7 +169,7 @@ TABLE_ROWS = 20
 def importance(conn):
     """镜 13–16：8 组特征打乱后的误差和估对比例（5 种分折平均），按误差从大到小排。
 
-    和 figures/feature_importance.png 读的是同一张表、同样取平均。"""
+    和 figures/model/feature_importance.png 读的是同一张表、同样取平均。"""
     scores = load_importance(conn)
     groups = [{"key": key, "rmse": mean(v["rmse"]), "hit": mean(v["hit"])}
               for key, v in scores.items() if key != "baseline"]
@@ -232,7 +232,7 @@ FUSION_LINES = ["signal_a", "signal_b", "simple_mean", "binned_weighted"]
 def fusion(conn):
     """镜 17–22：信号 B 的例子和拟合、按评测数分档的四条线、两张总成绩。
 
-    分档成绩用 viz/fusion_by_reviews.py 的同一段计算，和 figures/fusion_by_reviews_with_b.png 一致。"""
+    分档成绩用 viz/fusion_by_reviews.py 的同一段计算，和 figures/model/fusion_by_reviews_with_b.png 一致。"""
     samples = load_train_samples(conn)
     table = load_predictions(conn)
     table["total_reviews"] = samples.set_index("sample_id")["total_reviews"]
