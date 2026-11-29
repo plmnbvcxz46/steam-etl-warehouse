@@ -177,7 +177,7 @@ function buildGame(raw) {
 const N = 5;
 const NAMES = ['估算', '历史', '模型', '销量', '反馈'];
 let W = 0, H = 0, WL = 0, WLH = 0, WLM = 0, M = 16, mode = 'home';
-const WLA = 48;  // 审核：水位升到顶，只留 48px 天
+const WLA = 48;  // 审核：分界线升到顶，上方只留 48px
 let pos = 0, vel = 0, target = 0, posD = 0, velD = 0, cur = 0, held = false;
 const C = i => M + i * (W - 2 * M) / 12;
 
@@ -227,7 +227,7 @@ function rangeParts(lo, hi) {
   return [`${fmt(lo)}–${fmt(hi)}`, '份'];
 }
 
-/* ---------- 01 估算：露出的尖是评测，水下的冰是销量，面积比 = 份/评测 ---------- */
+/* ---------- 01 估算：上方三角是评测数，下方是销量，面积比 = 份/评测 ---------- */
 const BODY = [[-.5, 0], [.5, 0], [.4, .4], [.12, 1], [-.18, .84], [-.45, .38]];
 const TIP = [[-.5, 0], [-.2, -.6], [.04, -1], [.5, 0]];
 function draw0() {
@@ -242,7 +242,7 @@ function draw0() {
   const rx = cx + .5 * Math.max(sE, tw) + 40;
   const bx = Math.round(Math.max(rx + 120, C(6.5))), bw = W - M - bx, g4 = bw / 4;
 
-  /* 水上 */
+  /* 上半区 */
   let u = `<path d="${dp(TIP.map(([x, y]) => [cx + x * tw, WL + y * th]))}" class="fi"/>`;
   u += kv(cx + .04 * tw, WL - th - 14, '评测', fmt(G.reviews), '条', false, { an: MID, fs: 24 });
   const yR2 = Math.min(242, WL - 40), g0 = clamp((yR2 - 72) / 2, 54, 76);
@@ -256,7 +256,7 @@ function draw0() {
     .forEach(([l, v, un], i) => { u += kv(bx + i * g4, yR2, l, v, un || '', false, { fs: 24 }); });
   p.su.innerHTML = u;
 
-  /* 水下 */
+  /* 下半区 */
   let s = `<path d="${dp(BODY.map(([x, y]) => [cx + x * sE, y * sE]))}" class="fe"/>`;
   s += L(rx, 0, rx, yv(sc.top), 'sW3');
   sc.ticks.forEach(v => {
@@ -289,14 +289,14 @@ function draw0() {
   p.sd.innerHTML = s;
 }
 
-/* ---------- 02 历史：水线是时间轴，上面在线人数，下面价格和年表 ---------- */
+/* ---------- 02 历史：分界线是时间轴，上面在线人数，下面价格和年表 ---------- */
 function draw1() {
   const p = pages[1], Hd = H - WL;
   const x0 = M + 52, sx = Math.round(C(9)), x1 = sx - 64, sw = W - M - sx;
   const span = Math.max(864e5, G.t1 - G.t0);
   const tx = t => x0 + clamp((t - G.t0) / span, 0, 1) * (x1 - x0);
 
-  /* 水上；标题和右边两行数字都跟着水线走：最后一行离水面至少 40px，屏幕矮了整块往上收，不互相压 */
+  /* 上半区；标题和右边两行数字都跟着分界线走：最后一行离分界线至少 40px，屏幕矮了整块往上收，不互相压 */
   const r2 = Math.min(252, WL - 40), g = clamp((r2 - 70) / 2, 54, 72);
   const r1 = Math.min(168, r2 - g), hy = Math.max(70, Math.min(92, r1 - g));
   let u = hd(M, hy, x1 - M, '月均在线人数', '人');
@@ -338,7 +338,7 @@ function draw1() {
   }
   p.su.innerHTML = u;
 
-  /* 水下 */
+  /* 下半区 */
   let s = '';
   const y0Yr = new Date(G.t0).getUTCFullYear(), y1Yr = new Date(G.t1 - 864e5).getUTCFullYear();
   const yrStep = Math.max(1, Math.ceil((y1Yr - y0Yr) / 8));
@@ -396,7 +396,7 @@ function draw2() {
   const wA = Math.max(180, xB - xA - 28);
   const ex0 = Math.round(C(6.5)), ew = W - M - ex0;
 
-  /* 水上：左路信号 A（梯度提升树 8 组特征 + 年龄校准），右路信号 B（在线时长推算） */
+  /* 上半区：左路信号 A（梯度提升树 8 组特征 + 年龄校准），右路信号 B（在线时长推算） */
   const tagText = (() => {
     const t2 = G.tags.slice(0, 2).join(' · ');
     return t2.length > 22 ? G.tags[0] + (G.tags.length > 1 ? ` +${G.tags.length - 1}` : '') : t2;
@@ -440,7 +440,7 @@ function draw2() {
   u += kv(ex0 + ew * .70, yIn, '信号 B 在线', G.hasB ? G.pv.length : '—', G.hasB ? '个月' : '', false, { c: G.hasB ? 'fbd' : 'fi3' });
   p.su.innerHTML = u;
 
-  /* 水下：左边测深 */
+  /* 下半区：左边测深 */
   const kx = M + 24, y0 = 62, D = Math.min(Hd * .47, 240);
   const kTop = Math.max(60, Math.ceil(Math.max(G.ka, G.kb || 0, G.k) * 1.15 / 20) * 20);
   const kStep = kTop <= 60 ? 10 : 20;
@@ -471,7 +471,7 @@ function draw2() {
     fmt(G.reviews) + sp(' × ', 'fw3') + sp(G.k.toFixed(1), 'fe') + sp(' = ', 'fw3') + sp(uNum, 'fe') + sp(uUnit === '份' ? '份' : uUnit + '份', 'z fe', 'font-size="20" dx="4" font-weight="500"'),
     'font-size="40" font-weight="600"');
 
-  /* 水下：右边误差，只画估到真值 ±30% 内的比例 */
+  /* 下半区：右边误差，只画估到真值 ±30% 内的比例 */
   const vx = W - M, bx0 = ex0 + 114, bw = vx - 64 - bx0, top = 60, xp = v => bx0 + v / top * bw;
   s += hd(ex0, 36, ew, '误差 ±30% 内', '', true);
   let y = 56;
@@ -500,7 +500,7 @@ function draw2() {
 function draw3() {
   const p = pages[3], Hd = H - WL;
 
-  /* 水上 */
+  /* 上半区 */
   const lw = Math.round(C(5.4)) - M;
   let u = hd(M, WL - 124, lw, '销量');
   u += kv(M, WL - 36, '游戏', fmt(TOTAL), '款', false, { fs: 30 });
@@ -518,7 +518,7 @@ function draw3() {
   });
   p.su.innerHTML = u;
 
-  /* 水下：分布 */
+  /* 下半区：分布 */
   const x0 = M + 64, bw = Math.round(C(7)) - x0, top = 86, yL = lg => top + (lg - 1) / 7 * (Hd - top - 34);
   let s = hd(M, 36, x0 + bw - M, '销量分布', '款', true);
   [0, 50, 100].forEach(c => { const x = x0 + c / MAXC * bw; s += L(x, top - 6, x, yL(8), 'sW4'); s += T(x, top - 14, 'n fw3', c, `font-size="11" ${c ? MID : ''}`); });
@@ -539,7 +539,7 @@ function draw3() {
   const yLbl = Math.abs(yu - ym) < 16 ? (yu < ym ? ym - 16 : ym + 20) : yu + 5;
   s += T(xe + 8, yLbl, 'n fe', esc(G.n) + sp(fmtU(G.U), 'n', 'dx="8" font-size="18" font-weight="700"'), 'font-size="13" font-weight="600" data-cut');
 
-  /* 水下：分位数 */
+  /* 下半区：分位数 */
   const qx = Math.round(C(9.2)), qw = W - M - qx;
   s += hd(qx, 36, qw, '分位数', '份', true);
   [[.1, '10%'], [.25, '25%'], [.5, '50%'], [.75, '75%'], [.9, '90%'], [.99, '99%']].forEach(([qq, l], i) => {
@@ -662,7 +662,7 @@ stage.addEventListener('pointerdown', e => {
 stage.addEventListener('pointermove', e => {
   if (!ptr || e.pointerId !== ptr.id) return;
   const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
-  if (ptr.down) {  // 竖着往下拖：水线跟着往下沉一点，够远松手就回首页
+  if (ptr.down) {  // 竖着往下拖：分界线跟着往下移一点，够远松手就回首页
     R.style.setProperty('--pull', Math.max(0, dy * .35).toFixed(1) + 'px');
     return;
   }
@@ -773,7 +773,7 @@ function goHome() {
 }
 $('#homeBtn').addEventListener('click', goHome);
 
-/* ---------- 市场看板：首页往下拉水位下降，和搜索时水位上升相反 ---------- */
+/* ---------- 市场看板：首页往下拉分界线下降，和搜索时分界线上升相反 ---------- */
 const mkt = $('#mkt');
 function enterMkt() {
   if (mode !== 'home') return;
@@ -785,7 +785,7 @@ function enterMkt() {
   if (window.Board) Board.show();  // board.js：取最新数据、画图
 }
 $('#mktBtn').addEventListener('click', () => { if (mode === 'mkt') goHome(); else enterMkt(); });
-/* 和详情页一样“往下拉”：首页往下拉，水沉下去露出看板；看板里往上推，水升回首页 */
+/* 和详情页一样“往下拉”：首页往下拉，分界线降下去露出看板；看板里往上推，分界线升回首页 */
 let mkWheel = 0, mkT = 0;
 addEventListener('wheel', e => {
   if (e.target.closest && e.target.closest('#list')) { mkWheel = 0; return; }  // 在候选上滚是翻候选
@@ -811,7 +811,7 @@ addEventListener('wheel', e => {
   }
 }, { passive: true });
 
-/* 鼠标 / 手指拖：首页往下拖进看板、登录后往上推进审核；看板里往上、审核里往下拖回首页；水跟着手走 */
+/* 鼠标 / 手指拖：首页往下拖进看板、登录后往上推进审核；看板里往上、审核里往下拖回首页；分界线跟着手走 */
 let hp = null;
 const pullDirs = () => mode === 'home' ? (ADMIN ? [1, -1] : [1]) : mode === 'mkt' ? [-1] : [1];
 addEventListener('pointerdown', e => {
@@ -846,7 +846,7 @@ addEventListener('keydown', e => {
   else if (mode === 'home' && e.key === 'PageUp' && ADMIN) enterAdm();
 });
 
-/* ---------- 首页水上：最近查过的几款，点了直接打开 ---------- */
+/* ---------- 首页上半区：最近查询的几款，点了直接打开 ---------- */
 const rcList = $('#rcList');
 async function loadRecent() {
   try {
@@ -859,7 +859,7 @@ async function loadRecent() {
 }
 rcList.addEventListener('click', e => { const b = e.target.closest('.rc'); if (b && mode === 'home') openGame(+b.dataset.id); });
 
-/* ---------- 管理员：右上角钥匙登录；登录后首页往上推，水位升到顶，水下是审核表 ---------- */
+/* ---------- 管理员：右上角钥匙登录；登录后首页往上推，分界线升到顶，下半区是审核表 ---------- */
 let ADMIN = false;
 const adm = $('#adm'), pw = $('#pw'), login = $('#login'), adBody = $('#adTbl tbody');
 function setAdmin(on) {
@@ -957,13 +957,13 @@ function stopHomeStat() {
   crawlTimer = crawlWave = crawlClock = null;
   q.disabled = false; $('#goBtn').disabled = false;
   hstat.hidden = true; hstat.innerHTML = '';
-  if (B.classList.contains('qry')) {  // 取消或出错：水退回首页的水位
+  if (B.classList.contains('qry')) {  // 取消或出错：分界线退回首页的位置
     B.classList.remove('qry');
     if (mode === 'home') R.style.setProperty('--wl', WLH + 'px');
   }
 }
 /* 数仓里没有的游戏：后台跑单款查询（采集、清洗）再重新装载数仓，前端每 1.5 秒问一次走到哪。
-   进度就是水位：从首页的 61.8% 往上涨，每走完一步涨一截，涨到 38.2% 正好进结果页。
+   进度就是分界线高度：从首页的 61.8% 往上升，每走完一步升一截，涨到 38.2% 正好进结果页。
    每步 [名字, 涨到首页→结果页这段的几成, 用几秒涨过去]；采集约 7 秒，所以第一段涨得慢 */
 const STEPS = [['采集', .6, 9], ['装载', .82, 1.4], ['估算', .92, .8]];
 function riseTo(idx) {
@@ -1241,11 +1241,11 @@ function setGame(raw) {
   render();
 }
 
-/* ---------- 水面 ---------- */
+/* ---------- 分界线 ---------- */
 const surf = $('#surf'), sf = surf.querySelector('.f'), ss = $('#surfLine .s');
 let ripples = [];
 function bump(x, a) { if (reduce.matches) return; ripples.push({ x, t: performance.now() / 1000, a }); if (ripples.length > 8) ripples.shift(); }
-/* 点空白处在点的位置起一圈浪，离水线越近浪越大；点按钮、输入框、候选、看板图不起浪 */
+/* 点空白处在点的位置起一圈波纹，离分界线越近波纹越大；点按钮、输入框、候选、看板图不起波纹 */
 addEventListener('pointerdown', e => {
   if (e.button > 0 || e.target.closest('input,button,a,label,textarea,select,#list,#mkt,form')) return;
   const wl = parseFloat(getComputedStyle(R).getPropertyValue('--wl')) || H * .5;
@@ -1254,7 +1254,7 @@ addEventListener('pointerdown', e => {
 function drawSurf(t) {
   const still = reduce.matches;
   const idle = still ? 0 : .35;
-  const sw = still ? 0 : Math.min(10, Math.abs(pos - posD) * 45);  // 翻页越快浪越大
+  const sw = still ? 0 : Math.min(10, Math.abs(pos - posD) * 45);  // 翻页越快波纹越大
   const dir = pos - posD > 0 ? 1 : -1;
   ripples = ripples.filter(r => t - r.t < 3);
   let d = '';
@@ -1280,7 +1280,7 @@ function frame(now) {
     const n = Math.max(1, Math.ceil(dt / .008)), h = dt / n;
     for (let i = 0; i < n; i++) {
       if (!held) { vel += ((target - pos) * 180 - vel * 27) * h; pos += vel * h; }
-      // 水下：仍比水上慢半拍；阻尼比 0.8，几乎不过冲，约 0.7s 停稳，尾巴不拖
+      // 下半区：仍比上半区慢半拍；阻尼比 0.8，几乎不过冲，约 0.7s 停稳，尾巴不拖
       velD += ((pos - posD) * 150 - velD * 19.6) * h; posD += velD * h;
     }
     if (!held && Math.abs(target - pos) < 1e-4 && Math.abs(vel) < 1e-3) { pos = target; vel = 0; }

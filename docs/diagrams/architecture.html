@@ -84,7 +84,7 @@ const LAYERS = [
   { n: 5, name: "数据仓库层", sub: "MySQL 星型模型", color: C.dw, h: 312, draw: drawDW },
   { n: 4, name: "建模层", sub: "销量估算", color: C.model, h: 140, draw: drawModel },
   { n: 3, name: "采集与清洗层", sub: "SQLite", color: C.etl, h: 190, draw: drawETL },
-  { n: 2, name: "数据源层", sub: "4 个网站 · 3 份真值", color: C.src, h: 118, draw: drawSrc },
+  { n: 2, name: "数据源层", sub: "4 个网站 · 3 个真值来源", color: C.src, h: 118, draw: drawSrc },
   { n: 1, name: "公共支撑层", sub: "全局基础", color: C.base, h: 112, draw: drawBase },
 ];
 const LOAD_H = 40;  // 建模层和数仓层之间的装载条
@@ -101,7 +101,7 @@ LAYERS.forEach((L, i) => {
   if (L.n === 5) {  // 装载条
     y += 8;
     box(CX, y, CW, LOAD_H, { stroke: C.dw, fill: "#EEF4FA" });
-    T(CX + CW / 2, y + 26, "装载 warehouse/ ：SQLite → MySQL · PyMySQL · 一表一事务 · 对不上外键不装、记原因 · etl_log 一表一行 · 约 1 分钟装完 362 万行",
+    T(CX + CW / 2, y + 26, "装载 warehouse/ ：SQLite → MySQL · PyMySQL · 一表一事务 · 外键校验失败则跳过并记录 · etl_log 每表记录一行 · 362 万行约 1 分钟",
       { size: 14, anchor: "middle", fill: C.dw });
     arrow(CX + CW / 2, y - 1, CX + CW / 2, y - 7, C.dw);
     y += LOAD_H;
@@ -119,12 +119,12 @@ function drawApp(x, y, w, h, c) {
   chips(x + 12, y + 44, w1 - 24, ["销量分档", "价格档", "标签", "打折"], c);
   chips(x + 12, y + 80, (w1 - 24) * 3 / 4 - 2, ["上架月份", "游玩时长", "语言"], c);
   panel(x + w1 + 12, y, w2, h, "网页 · 查询", c, "web/ · Flask");
-  chips(x + w1 + 24, y + 44, w2 - 24, ["搜索", "最近查过", "现场查询"], c);
+  chips(x + w1 + 24, y + 44, w2 - 24, ["搜索", "最近查询", "实时查询"], c);
   chips(x + w1 + 24, y + 80, w2 - 24, ["估算", "历史", "模型", "销量", "反馈"], c);
   const x3 = x + w1 + w2 + 24;
   panel(x3, y, w3, h, "网页 · 看板与审核", c, "ECharts");
   chips(x3 + 12, y + 44, w3 - 24, ["市场看板 7 张图"], c);
-  chips(x3 + 12, y + 80, w3 - 24, ["管理员登录", "反馈审核", "采纳回流"], c);
+  chips(x3 + 12, y + 80, w3 - 24, ["管理员登录", "反馈审核", "真值写回"], c);
 }
 
 // ---------------- 5 数仓层
@@ -137,7 +137,7 @@ function drawDW(x, y, w, h, c) {
   table(x + 12, ty + 50 + h1, 226, "dim_game_tag", [["appid", "PK FK"], ["tag_name", "PK"], ["tag_rank"]], c);
   // 中心事实表
   const fx = x + 262;
-  panel(fx, ty, 270, h - 28, "中心事实表", c, "一行一个样本");
+  panel(fx, ty, 270, h - 28, "中心事实表", c, "粒度：样本");
   table(fx + 12, ty + 40, 246, "fact_sales", [["sample_id", "PK"], ["appid", "FK"], ["cutoff_date"], ["split"], ["truth_value", "真值"], ["estimate", "估算"], ["total_reviews"], ["game_age_years"]], c);
   // 汇总表和明细表
   const sx = fx + 282;
@@ -150,19 +150,19 @@ function drawDW(x, y, w, h, c) {
   const vx = sx + 312, vw = x + w - vx;
   const ph = (h - 28 - 24) / 3;
   panel(vx, ty, vw, ph + 4, "网页写入", c, "2 张");
-  lines(vx + 12, ty + 50, ["fact_estimate  一次估算", "fact_feedback  一条反馈"], { mono: true, size: 13 });
+  lines(vx + 12, ty + 50, ["fact_estimate  估算记录", "fact_feedback  反馈记录"], { mono: true, size: 13 });
   panel(vx, ty + ph + 16, vw, ph + 16, "视图", c, "5 个 · 给 FineBI");
   T(vx + 12, ty + ph + 66, "v_market · v_discount · v_season", { size: 13, mono: true });
   T(vx + 12, ty + ph + 88, "v_playtime · v_language", { size: 13, mono: true });
   panel(vx, ty + 2 * ph + 44, vw, ph - 20, "运维", c);
-  T(vx + 12, ty + 2 * ph + 92, "etl_log  装载、回流各记一行", { size: 13, mono: true });
+  T(vx + 12, ty + 2 * ph + 92, "etl_log  记录装载与真值写回", { size: 13, mono: true });
   // 维度表和中心表之间的外键线
   el("path", { d: `M${x + 238} ${ty + 63} H${fx + 12}`, stroke: c, "stroke-width": 1.2, "stroke-dasharray": "4 3", fill: "none" });
 }
 
 // ---------------- 4 建模层
 function drawModel(x, y, w, h, c) {
-  const steps = [["样本宽表", "cleaned_samples"], ["信号 A", "梯度提升树"], ["信号 B", "在线人数推算"], ["融合", "按评测数加权"], ["校准", "80% 区间"], ["冻结模型", "frozen.joblib"]];
+  const steps = [["样本宽表", "cleaned_samples"], ["信号 A", "梯度提升树"], ["信号 B", "在线人数推算"], ["融合", "按评测数加权"], ["校准", "80% 预测区间"], ["冻结模型", "frozen.joblib"]];
   const sw = 126, gap = (w - 280 - 24 - steps.length * sw) / (steps.length - 1);
   steps.forEach(([a, b], i) => {
     const sx = x + i * (sw + gap);
@@ -173,7 +173,7 @@ function drawModel(x, y, w, h, c) {
   });
   const px = x + w - 280;
   panel(px, y, 280, h, "检验", c, "analysis/");
-  lines(px + 12, y + 52, ["交叉验证  result_cv_* 2 张", "估对比例 · 误差倍数", "冻结后网页只读不训"], { size: 13 });
+  lines(px + 12, y + 52, ["交叉验证  result_cv_* 2 张", "±30% 命中率 · 误差倍数", "网页调用冻结模型，不再训练"], { size: 13 });
 }
 
 // ---------------- 3 采集与清洗层
@@ -188,17 +188,17 @@ function drawETL(x, y, w, h, c) {
   panel(x2, y, w2, h, "② 清洗", c, "pipeline/");
   chips(x2 + 12, y + 44, w2 - 24, ["games", "prices", "review_counts"], c);
   chips(x2 + 12, y + 80, (w2 - 24) * 2 / 3 - 3, ["charts", "sales_truth"], c);
-  lines(x2 + 12, y + 132, ["只留游戏 · 价格切成时间段 · 15 口径合一行", "cleaned_* 6 张 · 过滤规则都记日志"], { size: 13 });
+  lines(x2 + 12, y + 132, ["过滤非游戏 · 价格按变动点分段 · 15 个口径合并", "cleaned_* 6 张 · 过滤规则记录日志"], { size: 13 });
   const x3 = x2 + w2 + 30;
   arrow(x2 + w2 + 3, y + h / 2, x3 - 3, y + h / 2, c);
   panel(x3, y, w3, h, "③ 样本", c, "samples/");
   T(x3 + 12, y + 56, "cleaned_samples", { size: 14, bold: true, mono: true });
-  lines(x3 + 12, y + 82, ["一款游戏 × 一个截止日一行", "真值和特征同在一行", "train · calib · query"], { size: 13 });
+  lines(x3 + 12, y + 82, ["每行：一款游戏 × 一个截止日", "真值和特征同在一行", "train · calib · query"], { size: 13 });
 }
 
 // ---------------- 2 数据源层
 function drawSrc(x, y, w, h, c) {
-  const items = [["Steam 商店", "商店信息 · 标签名单"], ["Steam 评测", "15 口径评测数 · 评测抽样"], ["IsThereAnyDeal", "价格历史"], ["SteamCharts", "月度平均在线"], ["销量真值", "ARS 2018 · Gamalytic · 手填 CSV"]];
+  const items = [["Steam 商店", "商店信息 · 标签"], ["Steam 评测", "15 个口径评测数 · 评测抽样"], ["IsThereAnyDeal", "价格历史"], ["SteamCharts", "月度平均在线"], ["销量真值", "ARS 2018 · Gamalytic · 人工录入"]];
   const gap = 12, iw = (w - gap * 4) / 5;
   items.forEach(([a, b], i) => {
     const ix = x + i * (iw + gap);
@@ -233,7 +233,7 @@ function side(y0, h, title, rows) {
 }
 side(84, 380, "核心技术栈", [["语言", "Python 3.11"], ["存储", "SQLite · MySQL 8"], ["处理", "pandas · NumPy · SciPy"], ["建模", "scikit-learn"], ["驱动", "PyMySQL"], ["采集", "requests"], ["网页", "Flask · ECharts"], ["看板", "FineBI"], ["测试", "pytest"]]);
 side(480, 210, "外部服务", [["Steam 商店与评测接口"], ["IsThereAnyDeal API"], ["SteamCharts"], ["Gamalytic 公开数据"]]);
-side(706, y - 706, "核心特色", [["单款现场 ETL · 约 10 秒"], ["双信号融合估算"], ["反馈审核回流"], ["一表一事务装载"], ["断点续采 · 站点限速"]]);
+side(706, y - 706, "核心特色", [["单款游戏实时 ETL · 约 10 秒"], ["双信号融合估算"], ["反馈审核后写回真值"], ["一表一事务装载"], ["断点续采 · 站点限速"]]);
 </script>
 </body>
 </html>

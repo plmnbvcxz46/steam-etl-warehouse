@@ -626,7 +626,7 @@ flowchart LR
 
 `python -m web` 启动，浏览器打开 `http://127.0.0.1:5000`。Flask 一个文件（`web/app.py`），页面分三个文件：`web/templates/index.html`、`web/static/style.css`、`web/static/app.js`。页面设计见 `web/DESIGN.md`。
 
-首页往下拉是市场看板：水位降到底部，水上露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 18 节）。数据由 `web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`web/static/board.js`；ECharts 5.5.1 下载在 `web/static/vendor/`，没网也能画），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
+首页往下拉是市场看板：分界线降到底部，上半区露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 18 节）。数据由 `web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`web/static/board.js`；ECharts 5.5.1 下载在 `web/static/vendor/`，没网也能画），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
 
 | 接口 | 做什么 | 读写 |
 | --- | --- | --- |
@@ -637,7 +637,7 @@ flowchart LR
 | `POST /api/query/<appid>` | 没有今天的 `query` 样本的游戏：后台依次跑 `python -m query`（清掉这款旧的 `query` 数据、并行采集、只清洗这一款）和 `python -m warehouse --appid`（只装这一款） | 写 SQLite、MySQL |
 | `GET /api/query/<appid>` | 上面那个任务走到第几步、成功还是失败 | — |
 | `POST /api/feedback` | 实测反馈，状态"待核实"。评价必填；填了销量就必须填来源。前端传样本编号，后端从它查出 appid、截止日和估算值 | 写 `fact_feedback` |
-| `GET /api/recent` | 最近查过的 5 款（`query` 样本，新的在前），首页水上列出来，点了直接打开 | 读 `fact_sales`、`dim_game`、`fact_estimate` |
+| `GET /api/recent` | 最近查过的 5 款（`query` 样本，新的在前），首页上半区列出来，点了直接打开 | 读 `fact_sales`、`dim_game`、`fact_estimate` |
 | `GET`、`POST`、`DELETE /api/admin` | 管理员登录状态、登录、退出。只有一个管理员，密码在 `.env` 的 `ADMIN_PASSWORD`，登录状态记在 Flask 签了名的 cookie 里 | — |
 | `GET /api/admin/feedback` | 反馈列表，待核实的在前，最多 50 条（要登录） | 读 `fact_feedback`、`dim_game` |
 | `POST /api/admin/feedback/<id>` | 采纳或驳回一条待核实的反馈（要登录），规则见第 10 节"采纳一条反馈时的处理规则"，代码在 `web/review.py`。写进真值后看板在后台重算 | 写 `fact_feedback`、`fact_sales`、`etl_log`；回流写 SQLite 的 `raw_truth_manual` 和 `data/source/sales_truth_manual.csv` |
@@ -654,4 +654,4 @@ flowchart LR
   | `python -m warehouse --appid` | 约 1 秒 | 只装这一款：9 张表共约 1800 行 |
 
   改之前采集一路一路串着跑约 19–28 秒，清洗全量重建约 40 秒，装载全量约 3 分 16 秒，整趟约 4.5 分钟。清洗改成单款以后每步只有几十毫秒，不再并行。
-- **审核**：右上角钥匙登录，登录后首页往上推（滚轮往下、触控板往上滑、PageUp 或点顶上的箭头），水位升到顶，水下是审核表。采纳带真值的反馈时先在 MySQL 一个事务里改状态、写 `fact_sales.truth_value`（只写 `(appid, report_date)` 恰好有的那一行），提交后回流：`raw_truth_manual` 同一款同一天替换，CSV 同一款同一天替换那一行、没有就加一行（先写临时文件再改名）。回流成功、失败都在 `etl_log` 记一行（`table_name` 为 `raw_truth_manual`）；回流失败不撤销采纳。来源说明里有链接就当出处链接、整格当原话，没有链接出处记成 `feedback:<编号>`。
+- **审核**：右上角钥匙登录，登录后首页往上推（滚轮往下、触控板往上滑、PageUp 或点顶上的箭头），分界线升到顶，下半区是审核表。采纳带真值的反馈时先在 MySQL 一个事务里改状态、写 `fact_sales.truth_value`（只写 `(appid, report_date)` 恰好有的那一行），提交后回流：`raw_truth_manual` 同一款同一天替换，CSV 同一款同一天替换那一行、没有就加一行（先写临时文件再改名）。回流成功、失败都在 `etl_log` 记一行（`table_name` 为 `raw_truth_manual`）；回流失败不撤销采纳。来源说明里有链接就当出处链接、整格当原话，没有链接出处记成 `feedback:<编号>`。

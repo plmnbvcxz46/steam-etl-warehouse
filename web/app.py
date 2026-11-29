@@ -7,7 +7,7 @@
 - POST /api/query/<appid>   没有 query 样本的游戏：后台跑单款查询（采集、清洗）再重新装载数仓
 - GET  /api/query/<appid>   上面那个任务走到哪一步
 - POST /api/feedback        实测反馈，写进 fact_feedback，状态"待核实"
-- GET  /api/recent          最近查过的几款（query 样本），首页水上列出来
+- GET  /api/recent          最近查过的几款（query 样本），首页上半区列出来
 - GET/POST /api/admin       管理员登录状态 / 登录（密码在 .env 的 ADMIN_PASSWORD），DELETE 退出
 - GET  /api/admin/feedback  反馈列表，待核实的在前（要登录）
 - POST /api/admin/feedback/<id>  采纳或驳回一条（要登录），采纳带真值的写回 fact_sales 并回流 SQLite
