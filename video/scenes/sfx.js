@@ -78,8 +78,8 @@ function soundCues() {
   add(B6.recent6, "pop");                   // 近年 116 款
   add(B6.drop6, "pop");                     // 原样 33.6%（灰柱）
   add(B6.older6, "whoosh");                 // 两条折线：只给第一条
-  add(B6.ageFix6, "pop");                   // 校准后 37.9%（灰柱）
-  big(B6.fused6 + 0.4);                     // 融合 38.8%（红柱），整幅震一下
+  add(B6.ageFix6, "pop");                   // 校准后（灰柱）
+  big(B6.fused6 + 0.4);                     // 融合（红柱，最终模型），整幅震一下
   add(B6.eighty6, "whoosh");                // 括出中间八成
   add(B6.interval6 + 0.2, "pop");           // 右边升起“80% 区间”
   add(B6.differ6, "whoosh");                // 对比尺

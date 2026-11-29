@@ -8,6 +8,7 @@ function soundCues() {
 
   // 换段：每块的标题卡；代码镜插在中间，从代码镜回来的那几镜也算整屏换掉
   for (const n of [1, 4, 10, 16, 7, 12, 13]) add(s0(n) + 0.3, "transition");
+  add(s0(1) + (STORY.chapters[0].opening ?? 0) + 0.3, "transition");  // 片名换成第一张标题卡
 
   // ---- 01 背景（镜 1–3）----
   add(BI.bars, "pop");                       // 三根柱子出来
@@ -56,6 +57,8 @@ function soundCues() {
   add(BW.truth, "pop");
   add(BW.est, "pop");
   roll(BW.start - 0.3, 1.1);                 // 市场款数
+  add(BW.fine, "pop");                       // FineBI 整页看板
+  add(BW.tier - 0.6, "whoosh");              // 换成销量分档图
   add(BW.small, "pop");
   add(BW.big, "thud");                       // 百万以上
   for (const t of BW.boards) add(t, "whoosh");  // 六张 FineBI 图每张滑进来一声，间隔四五秒
@@ -76,5 +79,6 @@ function soundCues() {
   add(BQ.back, "whoosh");                    // 写回 SQLite 的箭头
   add(BQ.board, "pop");
   add(BQ.loop, "thud");                      // 回路闭合
+  add(BQ.summary, "pop");                    // 片尾一行
   return cues;
 }

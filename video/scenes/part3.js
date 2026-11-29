@@ -116,10 +116,10 @@ const S_HALF3 = 15;
 function nodeLabels3() {
   const tr = DATA.tree;
   return {
-    root: `上架满 ${tr.root.threshold.toFixed(1)} 年？`,
+    root: `上架满 ${tr.root.threshold.toFixed(1)} 年`,
     // 价格在 0.495 美元处切开：一边是免费游戏，一边是付费的
-    left: "免费？",
-    right: `Steam 内购买 > ${Math.round(tr.right.threshold * 100)}%？`,
+    left: "免费",
+    right: `Steam 内购买 > ${Math.round(tr.right.threshold * 100)}%`,
   };
 }
 

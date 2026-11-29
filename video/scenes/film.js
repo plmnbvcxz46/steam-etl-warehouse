@@ -107,7 +107,8 @@ function renderFrame(t) {
 }
 
 // ---------- 章节：每块开头一张标题卡（序号加名字），之后左上角留一个小标签 ----------
-// STORY.chapters = [{from: 首镜, name: "爬取", no: "二"}]，由录制脚本传进来
+// STORY.chapters = [{from: 首镜, name: "爬取", no: "二"}]，由录制脚本传进来。
+// 带 opening（秒）和 title（两行字）的章节：标题卡之前先出 opening 秒片名
 const CARD_SECS = 2.0;
 
 function chapterAt(t) {
@@ -119,7 +120,22 @@ function chapterAt(t) {
 function drawChapter(ctx, t) {
   const c = chapterAt(t);
   if (!c) return;
-  const t0 = shot(c.from).start;
+  const opening = c.opening ?? 0;
+  const t0 = shot(c.from).start + opening;
+  if (opening && t < t0) {
+    const s = shot(c.from).start;
+    const out = ramp(t, t0 - 0.45, t0);
+    ctx.save();
+    ctx.globalAlpha = 1 - ease.inCubic(out);
+    ctx.drawImage(background, 0, 0);
+    riseSegs(ctx, [disp(c.title[0], 64)], W / 2, H / 2 - 10, ramp(t, s + 0.1, s + 0.7), out, "center");
+    const grow = ease.outExpo(ramp(t, s + 0.5, s + 1.1)) * (1 - ease.inCubic(out));
+    ctx.fillStyle = COLOR.acc;
+    ctx.fillRect(W / 2 - 80 * grow, H / 2 + 30, 160 * grow, 4);
+    riseSegs(ctx, [cjk(c.title[1], 28, COLOR.dim, 500)], W / 2, H / 2 + 100, ramp(t, s + 0.4, s + 1.0), out, "center");
+    ctx.restore();
+    return;
+  }
   // 标题卡：纸面盖住画面，序号和名字从遮罩里升起，再整块往上收走。card: false 的章节不出卡片，小标签一开始就在
   const card = c.card !== false;
   const out = ramp(t, t0 + CARD_SECS - 0.45, t0 + CARD_SECS);

@@ -20,7 +20,7 @@ function prepareIntro() {
   GRID.rows = Math.ceil(FACTS.games / GRID.cols);
   const b = {};
   // 镜 1
-  b.bars = s0(1) + CARD_SECS + 0.1;
+  b.bars = s0(1) + (STORY.chapters[0].opening ?? 0) + CARD_SECS + 0.1;  // 片名、标题卡都收走以后
   b.goal = word(1, "Steam 游戏市场");
   b.dims = [word(1, "价格"), word(1, "类型"), word(1, "上架时间")];
   // 镜 2
@@ -32,7 +32,7 @@ function prepareIntro() {
   b.sales = word(3, "估算每款游戏的销量");
   b.dw = word(3, "数据仓库");
   b.query = word(3, "网页可以查询");
-  b.back = word(3, "回流");
+  b.back = word(3, "写回数仓");
   // 镜 4
   b.truth = word(4, "真值");
   b.feature = word(4, "特征");
@@ -45,7 +45,7 @@ function prepareIntro() {
   b.rate = word(6, "限速");
   b.timeout = word(6, "超时");
   b.backoff = word(6, "逐次拉长");
-  b.lanes = word(6, "四路并行");
+  b.lanes = word(6, "四个线程");
   b.all = word(6, "全部游戏");
   // 镜 7
   b.log = word(7, "采集日志");
@@ -341,10 +341,10 @@ function drawRate(ctx, t) {
     const fx = cellX(5);
     riseSegs(ctx, [cjk("超时", 22, COLOR.acc)], fx, LANES.y0 + 72, ramp(t, BI.timeout, BI.timeout + 0.3), 0, "center");
 
-    // 右栏：每秒 4 次，× 4 路，约 1 小时
+    // 右栏：四个线程合计每秒 4 次，约 1 小时
     const cx = 1420;
-    riseSegs(ctx, numUnit("4", "次/秒", 72), cx, 420, ramp(t, BI.rate, BI.rate + 0.4));
-    riseSegs(ctx, numUnit("× 4", "路", 72), cx, 540, ramp(t, BI.lanes, BI.lanes + 0.4));
+    riseSegs(ctx, [cjk("合计 ", 30, COLOR.dim), ...numUnit("4", "次/秒", 72)], cx, 420, ramp(t, BI.rate, BI.rate + 0.4));
+    riseSegs(ctx, numUnit("4", "线程", 72), cx, 540, ramp(t, BI.lanes, BI.lanes + 0.4));
     ctx.save();
     ctx.fillStyle = COLOR.line;
     ctx.fillRect(cx, 590, 380 * ease.outQuint(ramp(t, BI.all - 0.2, BI.all + 0.3)), 2);

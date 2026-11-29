@@ -27,15 +27,17 @@ SAMPLE_RATE = 48000
 
 # 送去合成时换个写法的词：小写连写的英文会被当成一个词拼读（sqlite、etl 都念错了），
 # 拆成字母就逐个念。只改送去合成的文字，字幕和屏幕字照原文
-SPEAK = {"SQLite": "S Q Lite", "etl_log": "E T L log", "v_market": "v market", "PyMySQL": "派 MySQL"}
+SPEAK = {"SQLite": "S Q Lite", "etl_log": "E T L log", "v_market": "v market", "PyMySQL": "派 MySQL", "FineBI": "Fine BI"}
 
 # 念到某句后停一下（秒）：(片, 镜) → [(停在哪句后面, 停多久)]。画面要的时间比旁白长时用，
 # 停顿插在这句之后的静音里，后面的字和动作整体往后挪
 PAUSES = {
     # 数仓镜 15：六张 FineBI 图每张一句，句间停一下，每张能停够看清
     # 第一张、第五张这句短，结论出来就换图，多停一点
-    ("script", 15): [("十到二十美元的市场最大；", 2.4), ("多人和开放世界单款卖得好；", 1.6),
-                     ("卖得好的游戏常在大促降到半价左右；", 1.6), ("九、十月上架优于六月；", 1.6), ("耐玩的游戏卖得好；", 2.4)],
+    ("script", 15): [("十到二十美元档总销量最大；", 2.4), ("多人和开放世界单款销量高；", 1.6),
+                     ("卖得好的游戏常在大促降价 51% 到 75%；", 1.6), ("九、十月上架优于六月；", 1.6), ("耐玩的游戏卖得好；", 2.4)],
+    # 数仓镜 14：FineBI 整页看板从上往下扫一遍再出销量分档
+    ("script", 14): [("七组图放在一页上。", 1.5)],
     # 查询镜 19：念完填表这句，网页还要回首页、登录、打开审核页；等审核页出来再念“管理员采纳后”。
     # 秒数按 record.mjs 报的“网页比旁白慢”来定
     ("script", 19): [("提交后等待审核。", 3.5)],
@@ -45,8 +47,10 @@ PAUSES = {
 def speakable(text):
     for word, spoken in SPEAK.items():
         text = text.replace(word, spoken)
-    # 换完两个汉字中间夹着空格（“装载用 派”）会被念成停顿，去掉
-    return re.sub(r"(?<=[一-鿿]) (?=[一-鿿])", "", text)
+    # 汉字和汉字、汉字和百分数之间的空格会被念成停顿（“装载用 派”“降价 51% 到”“80% 区间”），去掉
+    text = re.sub(r"(?<=[一-鿿]) (?=[一-鿿])", "", text)
+    text = re.sub(r"(?<=[一-鿿]) (?=\d+%)", "", text)
+    return re.sub(r"(?<=%) (?=[一-鿿])", "", text)
 
 
 def read_narration(part):
@@ -86,7 +90,9 @@ def insert_pauses(text, pauses, samples, times, voiced_end):
             raise RuntimeError(f"PAUSES 里的“{after}”不在旁白里：{text}")
         k = text.index(after) + len(after)  # 停顿后第一个字
         near = [(a, b) for a, b in gaps if b >= times[k - 1] and a <= times[k] + 0.3]
-        at = (near[0][0] + near[0][1]) / 2 if near else times[k]
+        # 取最长的一段：字间的短静音也会落进窗口，插在那里会把一个词劈开
+        a, b = max(near, key=lambda g: g[1] - g[0]) if near else (times[k], times[k])
+        at = (a + b) / 2
         cuts.append((at, k, secs))
     for at, k, secs in sorted(cuts, reverse=True):
         i = int(round(at * SAMPLE_RATE))
@@ -228,7 +234,8 @@ def align(text, words, samples):
     gaps = silences(voiced, min_len=3)
     marks = [i for i, c in enumerate(text[:-1]) if c in "，。；"]
     hit = [i for i in marks if any(times[i] - 0.1 <= t <= times[i] + 0.3 for t, _ in gaps)]
-    if marks and len(hit) < 0.8 * len(marks):
+    # 标点少时八成太严（4 个只漏 1 个就不到八成），所以至少允许漏一个
+    if marks and len(marks) - len(hit) > max(1, 0.2 * len(marks)):
         raise RuntimeError(f"{len(marks)} 个标点只有 {len(hit)} 个附近有停顿，时间可能没对上：{text}")
     return times, float(voiced_start), float(voiced_end), float(scale), f"{len(hit)}/{len(marks)}"
 

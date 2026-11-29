@@ -6,7 +6,7 @@
 //   数仓表的行数见 docs/DEVELOPMENT.md 第 10 节；市场分档见 docs/PRESENTATION.md 18.1 节
 const FACTS = {
   games: 12407,              // dim_game
-  ars: 13275, store: 12319, counts: 11768, windows: 12446, itad: 13131, charts: 4589,
+  ars: 13275, store: 12522, counts: 11768, windows: 12446, itad: 13131, charts: 4589,
   train: 11716, calib: 116,
   requests: 321544,          // raw_crawl_log 的行数
   samples: 11833,            // cleaned_samples 里 train + calib

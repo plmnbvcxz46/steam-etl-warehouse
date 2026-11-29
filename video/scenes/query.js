@@ -12,8 +12,8 @@ function prepareQuery() {
   b.cand = word(16, "候选");
   b.steam = word(16, "Steam 商店");
   b.steps = [word(17, "数仓里没有"), word(17, "五路同时联网采集"), word(17, "只清洗"), word(17, "只装载"), word(17, "冻结模型估算")];
-  b.est = word(18, "估算销量");
-  b.range = word(18, "八成把握");
+  b.est = word(18, "估计销量");
+  b.range = word(18, "80% 区间");
   b.label = word(18, "置信标签");
   b.fb = word(19, "提交反馈");
   b.adopt = word(19, "管理员采纳");
@@ -21,6 +21,8 @@ function prepareQuery() {
   b.next = word(19, "下一轮");
   b.board = word(20, "市场看板");
   b.loop = word(20, "闭合的回路");
+  // 片尾一行：念完、字幕收掉以后
+  b.summary = shot(20).times[shot(20).times.length - 1] + 0.8;
   BQ = b;
 }
 
@@ -80,7 +82,7 @@ function drawQuery(ctx, chart, t) {
       // 录网页时这次查询的实际结果（record.mjs 记在 rec_shots.json 的 result 里），按万取整
       const res = STORY.rec.result;
       const wan = (v) => String(Math.round(v / 1e4));
-      qLine(ctx, t, BQ.est, 380, numUnit(wan(res.units), "万份", 64, COLOR.acc), "估算销量", 72);
+      qLine(ctx, t, BQ.est, 380, numUnit(wan(res.units), "万份", 64, COLOR.acc), "估计销量", 72);
       qLine(ctx, t, BQ.range, 520, [num(`${wan(res.low)}–${wan(res.high)}`, 34), disp(" 万", 18)], "80% 区间");
       qLine(ctx, t, BQ.label, 660, [disp(res.label, 40)], "置信");
     });
@@ -114,6 +116,11 @@ function drawQuery(ctx, chart, t) {
         growArrow(ctx, pts, p, { color: COLOR.acc, width: 3 });
       }
     });
+    // 片尾：录屏框下面一行，数仓这边做了什么
+    const sep = () => cjk("　｜　", 28, COLOR.line);
+    const segs = [...numUnit("11", "张表", 40), sep(), ...numUnit("362 万", "行", 40), sep(), cjk("事务", 32), sep(), cjk("主外键", 32), sep(),
+      disp("FineBI", 34), sep(), cjk("网页", 32)];
+    riseSegs(ctx, segs, W / 2, 1010, ramp(t, BQ.summary, BQ.summary + 0.5), 0, "center");
   }
 }
 

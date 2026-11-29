@@ -42,10 +42,10 @@ function buildBeats6() {
   b.older6 = word(23, "越老");
   b.noLonger6 = word(23, "不再成立");
   b.ageFix6 = word(23, "年龄修正");
-  b.fused6 = word(23, "融合后回升");
+  b.fused6 = word(23, "融合第二路");
   // 镜 24
-  b.eighty6 = word(24, "八成把握");
-  b.interval6 = word(24, "预测区间");
+  b.eighty6 = word(24, "80% 区间");
+  b.interval6 = word(24, "上下范围");
   b.differ6 = word(24, "两路估计相差");
   b.low6 = word(24, "标为低");
   // 镜 25
@@ -109,9 +109,9 @@ function drawBars6(ctx, t) {
   riseSegs(ctx, [cjk("2018 年 ", 22, COLOR.dim), ...pct6(train, 26, COLOR.dim)], BAR6.refX1, refY - 14, ramp(t, B6.raw6 + 0.2, B6.raw6 + 0.5), 0, "right");
 
   const bars = [
-    { name: "原样", v: C.scores.tree_raw.hit, at: B6.drop6, color: COLOR.ink, alpha: 0.35 },
-    { name: "校准后", v: C.scores.signal_a.hit, at: B6.ageFix6 + 0.3, color: COLOR.ink, alpha: 0.6 },
-    { name: "融合", v: C.scores.fused.hit, at: B6.fused6 + 0.2, color: COLOR.acc, alpha: 0.85 },
+    { name: "原样", rmse: C.scores.tree_raw.rmse, v: C.scores.tree_raw.hit, at: B6.drop6, color: COLOR.ink, alpha: 0.35 },
+    { name: "校准后", rmse: C.scores.signal_a.rmse, v: C.scores.signal_a.hit, at: B6.ageFix6 + 0.3, color: COLOR.ink, alpha: 0.6 },
+    { name: "融合", rmse: C.scores.fused.rmse, v: C.scores.fused.hit, at: B6.fused6 + 0.2, color: COLOR.acc, alpha: 0.85 },
   ];
   bars.forEach((b, i) => {
     const p = spring(t - b.at, 2.6, 0.6);
@@ -125,6 +125,7 @@ function drawBars6(ctx, t) {
     const enter = ramp(t, b.at + 0.15, b.at + 0.45);
     riseSegs(ctx, pct6(b.v, 46, b.color), xs[i], base - b.v * scale - 20, enter, 0, "center");
     riseSegs(ctx, [cjk(b.name, 26, b.color, 600)], xs[i], base + 40, enter, 0, "center");
+    riseSegs(ctx, [cjk("误差 ", 20, COLOR.dim), num(b.rmse.toFixed(3), 24, COLOR.dim)], xs[i], base + 76, enter, 0, "center");
   });
   ctx.restore();
 }
@@ -400,7 +401,7 @@ function drawQuery6(ctx, t) {
 function drawPart6(ctx, chart, t) {
   drawHandoff6(ctx, t);
   t_now = t;
-  // 融合回升时整幅画面顶一下；两处“低”标签自己会弹，整幅不再顶
+  // 融合（最终模型）落定时整幅画面顶一下；两处“低”标签自己会弹，整幅不再顶
   const punch = kick(t, B6.fused6 + 0.4);
   ctx.save();
   ctx.translate(W / 2, H / 2);

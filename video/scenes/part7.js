@@ -48,7 +48,7 @@ function preparePart7(data) {
 function buildBeats7() {
   const b = { s25: shot(25).start, s26: shot(26).start, s27: shot(27).start, s28: shot(28).start };
   // 镜 26
-  b.fixed7 = word(26, "固定倍数");
+  b.fixed7 = word(26, "固定 k");
   b.linear7 = word(26, "线性回归");
   b.tree7 = word(26, "树模型");
   b.fusion7 = word(26, "两路融合");
