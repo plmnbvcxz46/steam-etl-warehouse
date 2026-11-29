@@ -97,7 +97,7 @@ function buildBeats() {
     s6: shot(6).start,
   };
   // 镜 1：公式一块块出来
-  b.formulaIn = b.s1 + 0.25;
+  b.formulaIn = b.s1 + (STORY.chapters ? CARD_SECS : 0) + 0.25;  // 有章节标题卡时等它收走
   b.review = word(1, "评测数") - 0.05;
   b.times = word(1, "乘以");
   b.k = word(1, "k");
@@ -222,11 +222,7 @@ function drawFormula(ctx, t) {
   // “玩家数”和“评测数”往右挪时从下面绕过去，不和往左走的“=”、刚弹出的“÷”撞在一起
   riseSegs(ctx, formulaSegs("P"), at("P"), arc * 85, ramp(t, B.formulaIn, B.formulaIn + 0.5));
   riseSegs(ctx, formulaSegs("EQ"), at("EQ"), 0, ramp(t, B.formulaIn + 0.12, B.formulaIn + 0.6));
-  // “评测数”还没念到时，它的位置先放一个问号
-  const qWidth = measureSegs(ctx, formulaSegs("Q"));
-  const rWidth = measureSegs(ctx, formulaSegs("R"));
-  riseSegs(ctx, formulaSegs("Q"), A.pos.R + (rWidth - qWidth) / 2, 0,
-    ramp(t, B.formulaIn + 0.25, B.formulaIn + 0.7), ramp(t, B.review, B.review + 0.25));
+  // “评测数”念到时才出现，之前那个位置空着（不用问号引题）
   riseSegs(ctx, formulaSegs("R"), at("R"), arc * 85, ramp(t, B.review + 0.12, B.review + 0.6));
   // × 落下去，÷ 弹出来
   riseSegs(ctx, formulaSegs("TIMES"), A.pos.TIMES, 0, ramp(t, B.times, B.times + 0.4), ramp(t, B.morph - 0.1, B.morph + 0.12));

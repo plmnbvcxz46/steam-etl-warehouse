@@ -7,6 +7,8 @@
 //   node slides/video/render.mjs <构建目录> <首镜>-<末镜> --beats              打印每个动作的时刻
 //   node slides/video/render.mjs <构建目录> <首镜>-<末镜> --audio              不重录画面，用 shots/ 里已有的镜重新配声音（配音 + sfx.js 里的音效）
 //   加 --keep-sfx 留下单独的音效轨 film_a-b_sfx.wav，核对音效时刻用
+//   加 --script 录 script.md 那一片（背景、爬取、数仓），镜号是 script.md 里的
+//   加 --skip 25 跳过这些镜（逗号分隔）
 //   以上都可以加 --eval "<代码>"，打开页面后先执行，出样品切换画法用
 // 构建目录里要先有 data.json（export_data.py 导出）和 fonts/（NotoSansSC.ttf、Inter.ttf）。
 // 有 voice/（voice.py 合成）时按配音排时间、成片带声音；没有就按估算的语速排、成片无声。
@@ -15,11 +17,15 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
-import { spawn } from "node:child_process";
+import { spawn, execSync } from "node:child_process";
+import { createRequire } from "node:module";
 
-// Playwright 用截图技能目录里装好的那一份，不往项目里装
+// Playwright 用截图技能目录里装好的那一份，不往项目里装；没有这个目录时（云端）用全局装好的那一份
 const SKILL_DIR = join(homedir(), ".claude/skills/browser-screenshot");
-const { chromium } = await import(join(SKILL_DIR, "node_modules/playwright/index.mjs"));
+const HAS_SKILL = existsSync(join(SKILL_DIR, "node_modules/playwright"));
+const { chromium } = HAS_SKILL
+  ? await import(join(SKILL_DIR, "node_modules/playwright/index.mjs"))
+  : createRequire(join(execSync("npm root -g").toString().trim(), "_"))("playwright");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FPS = 60;
@@ -30,8 +36,19 @@ const FPS = 60;
 const RATE = 4.2;  // 估算用：每秒念几个“字”，约每分钟 250 字
 
 // 每镜在旁白前后留的时间（秒），给画面动作让出空间。没写的用默认值
-const LEAD = { default: 0.35, 2: 1.1, 4: 0.7, 5: 0.8, 6: 0.5, 7: 0.6, 10: 1.0, 13: 0.9, 14: 0.9, 16: 0.8, 17: 0.8, 18: 1.1, 22: 0.7, 23: 0.8, 24: 0.9, 25: 0.9, 26: 0.9, 27: 0.6 };   // 开口前
+const LEAD = { default: 0.35, 1: 2.7, 2: 1.1, 4: 0.7, 5: 0.8, 6: 0.5, 7: 0.6, 10: 1.0, 13: 0.9, 14: 0.9, 16: 0.8, 17: 0.8, 18: 1.1, 22: 0.7, 23: 0.8, 24: 0.9, 25: 0.9, 26: 0.9, 27: 0.6 };   // 开口前
 const EXTRA = { default: 0.35, 1: 1.6, 5: 0.6, 6: 1.4, 7: 1.0, 8: 0.6, 9: 1.6, 10: 1.0, 12: 1.6, 15: 1.0, 16: 1.8, 17: 0.8, 19: 0.5, 20: 0.6, 21: 0.8, 22: 2.0, 23: 1.4, 24: 1.6, 25: 2.0, 26: 0.8, 27: 1.0, 28: 3.0 };  // 念完后
+
+// script.md 那一片（背景、爬取、数仓、查询）各镜的留白
+const LEAD2 = { 1: 2.6, 4: 2.3, 10: 2.4, 16: 2.8, 17: 0.8, 19: 0.6 };  // 每块第一镜开头 2 秒是标题卡
+const EXTRA2 = { default: 0.9, 2: 1.4, 3: 1.6, 9: 1.4, 15: 1.4, 16: 1.5, 17: 1.0, 18: 3.0, 19: 4.0, 20: 2.5 };
+
+// --script：录 script.md 那一片（film2.html），否则录原来的建模那一片（storyboard.md、film.html）
+const SCRIPT = process.argv.includes("--script");
+// 第五块网页录屏的实际长度：--timeline 时不读（录之前要的是计划的时间表）
+const REC_PATH = join(resolve(process.argv[2]), "rec_shots.json");
+const REC = SCRIPT && !process.argv.includes("--timeline") && existsSync(REC_PATH) ? JSON.parse(readFileSync(REC_PATH, "utf8")) : { lens: {} };
+const REC_LENS = REC.lens;
 
 // 每个字念起来占多少“字”的时间：汉字算 1；一串英文字母按一个词算；一串数字按位数算；标点是停顿
 function speechWeights(text) {
@@ -50,20 +67,37 @@ function speechWeights(text) {
 
 // 分镜表的一行长这样：| 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |
 // 单元格里的竖线都是全角“｜”，所以按半角 | 切开是安全的
-function readStoryboard(voiceDir) {
-  const text = readFileSync(join(HERE, "storyboard.md"), "utf8");
+// 新写的几块（script.md）是列表：“**镜 N（S 秒）**”下面一行“- 旁白：……”
+function readScript() {
+  const text = readFileSync(join(HERE, "script.md"), "utf8");
   const shots = [];
+  let n = null;
   for (const line of text.split("\n")) {
-    if (!/^\| \d+ \| \d+ \|/.test(line)) continue;
-    const cells = line.split("|").slice(1, -1).map((c) => c.trim());
-    if (cells.length !== 5) throw new Error(`分镜这一行不是 5 列：${line}`);
-    shots.push({ n: Number(cells[0]), voice: cells[4] });
+    const head = line.match(/^\*\*镜 (\d+)/);
+    if (head) n = Number(head[1]);
+    const voice = line.match(/^- 旁白：(.+)$/);
+    if (voice && n !== null) shots.push({ n, voice: voice[1].trim() });
+  }
+  return shots;
+}
+
+function readStoryboard(voiceDir) {
+  const shots = [];
+  if (SCRIPT) shots.push(...readScript());
+  else {
+    const text = readFileSync(join(HERE, "storyboard.md"), "utf8");
+    for (const line of text.split("\n")) {
+      if (!/^\| \d+ \| \d+ \|/.test(line)) continue;
+      const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+      if (cells.length !== 5) throw new Error(`分镜这一行不是 5 列：${line}`);
+      shots.push({ n: Number(cells[0]), voice: cells[4] });
+    }
   }
 
   let start = 0;
   for (const shot of shots) {
-    const lead = LEAD[shot.n] ?? LEAD.default;
-    const extra = EXTRA[shot.n] ?? EXTRA.default;
+    const lead = (SCRIPT ? LEAD2 : LEAD)[shot.n] ?? LEAD.default;
+    const extra = (SCRIPT ? EXTRA2 : EXTRA)[shot.n] ?? EXTRA.default;
     // times[i]：第 i 个字开始念的时刻；times[字数] 是念完的时刻
     if (voiceDir) {
       // 有配音：开口的那一刻落在镜头开始后 lead 秒，每个字的时刻照配音来。
@@ -81,6 +115,8 @@ function readStoryboard(voiceDir) {
     }
     shot.start = start;
     shot.secs = Math.round((shot.times[shot.times.length - 1] - start + extra) * FPS) / FPS;
+    // 查询那几镜按网页实际录了多长来（record.mjs 写的 rec_shots.json）：等待快进过的镜会比计划短一点
+    if (SCRIPT && REC_LENS[shot.n]) shot.secs = Math.round(REC_LENS[shot.n] * FPS) / FPS;
     shot.subs = splitSubtitles(shot);
     start += shot.secs;
   }
@@ -129,7 +165,7 @@ function writeSrt(shots, path, offset) {
 
 async function openFilm(buildDir, story) {
   const browser = await chromium.launch({
-    env: { ...process.env, LD_LIBRARY_PATH: join(SKILL_DIR, "vendor-lib") },
+    env: HAS_SKILL ? { ...process.env, LD_LIBRARY_PATH: join(SKILL_DIR, "vendor-lib") } : process.env,
   });
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   page.on("pageerror", (e) => console.error("页面出错：", e));
@@ -138,12 +174,13 @@ async function openFilm(buildDir, story) {
   // 页面用一个假域名打开，请求由这里从硬盘上取：页面代码在仓库里，数据和字体在构建目录里
   await page.route("http://film.local/**", (route) => {
     const name = new URL(route.request().url()).pathname.slice(1);
-    const fromBuild = name === "data.json" || name.startsWith("fonts/");
+    const fromBuild = name === "data.json" || name.startsWith("fonts/") || name.startsWith("img/");
     route.fulfill({ path: fromBuild ? join(buildDir, name) : join(HERE, name) });
   });
-  await page.goto("http://film.local/film.html");
+  await page.goto(`http://film.local/${SCRIPT ? "film2" : "film"}.html`);
   const data = JSON.parse(readFileSync(join(buildDir, "data.json"), "utf8"));
-  await page.evaluate(async ([s, d]) => await setup(s, d, "http://film.local/fonts"), [story, data]);
+  const fontBase = existsSync(join(buildDir, "fonts")) ? "http://film.local/fonts" : null;
+  await page.evaluate(async ([s, d, f]) => await setup(s, d, f), [story, data, fontBase]);
   return { browser, page };
 }
 
@@ -314,13 +351,24 @@ function parseTimes(spec) {
 const buildDir = resolve(process.argv[2]);
 const [first, last] = process.argv[3].split("-").map(Number);
 const atIndex = process.argv.indexOf("--at");
+const SKIP = new Set((process.argv.includes("--skip") ? process.argv[process.argv.indexOf("--skip") + 1] : "").split(",").filter(Boolean).map(Number));
 
 const voiceDir = existsSync(join(buildDir, "voice")) ? join(buildDir, "voice") : null;
 const all = readStoryboard(voiceDir);
-const chosen = all.filter((s) => s.n >= first && s.n <= last);
+const chosen = all.filter((s) => s.n >= first && s.n <= last && !SKIP.has(s.n));
+// --timeline <文件>：只把各镜的时间表写成 JSON（录网页的脚本按它排动作），不开浏览器
+if (process.argv.includes("--timeline")) {
+  writeFileSync(process.argv[process.argv.indexOf("--timeline") + 1], JSON.stringify(all.map(({ n, start, secs, voice, times }) => ({ n, start, secs, voice, times }))));
+  process.exit(0);
+}
 for (const s of chosen) console.log(`镜 ${s.n}：${s.start.toFixed(2)} 秒起，${s.secs.toFixed(2)} 秒`);
-const { browser, page } = await openFilm(buildDir, { shots: all });
+// 章节：script.md 那一片三块，建模那一片一块。序号用阿拉伯数字，和左上角的小标签一致
+const chapters = SCRIPT
+  ? [{ from: 1, no: "01", name: "背景" }, { from: 4, no: "02", name: "爬取" }, { from: 10, no: "04", name: "数仓" }, { from: 16, no: "05", name: "查询" }]
+  : [{ from: 1, no: "03", name: "建模预测" }];
+const { browser, page } = await openFilm(buildDir, { shots: all, chapters, rec: REC });
 // --eval "<代码>"：打开页面后先执行一段代码，出样品时切换画法用，比如 --eval "BOX_STYLE='slant'"
+await page.evaluate((list) => { window.SKIPPED = list; }, [...SKIP]);
 const evalIndex = process.argv.indexOf("--eval");
 if (evalIndex > 0) await page.evaluate(process.argv[evalIndex + 1]);
 
@@ -342,11 +390,12 @@ if (process.argv.includes("--beats")) {
     await page.screenshot({ path: join(dir, `t${t.toFixed(2).padStart(6, "0")}.png`) });
   }
 } else {
-  mkdirSync(join(buildDir, "shots"), { recursive: true });
+  const shotDir = join(buildDir, SCRIPT ? "shots2" : "shots");
+  mkdirSync(shotDir, { recursive: true });
   const audioOnly = process.argv.includes("--audio");
   const list = [];
   for (const shot of chosen) {
-    const out = join(buildDir, "shots", `shot${String(shot.n).padStart(2, "0")}.mp4`);
+    const out = join(shotDir, `shot${String(shot.n).padStart(2, "0")}.mp4`);
     if (!audioOnly) {
       const began = Date.now();
       await renderShot(page, shot, out);
@@ -354,7 +403,7 @@ if (process.argv.includes("--beats")) {
     }
     list.push(`file '${out}'`);
   }
-  const name = `film_${first}-${last}`;
+  const name = `${SCRIPT ? "script" : "film"}_${first}-${last}`;
   const final = join(buildDir, `${name}.mp4`);
   const silent = voiceDir ? join(buildDir, `${name}_silent.mp4`) : final;
   writeFileSync(join(buildDir, `${name}.txt`), list.join("\n") + "\n");

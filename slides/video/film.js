@@ -18,7 +18,15 @@ const PARTS = [];
 async function setup(story, data, fontBase) {
   STORY = story;
   DATA = data;
-  for (const family of Object.keys(FONT_FILES)) {
+  // 没有字体文件时（云端）用系统装好的思源黑体和 Inter
+  if (!fontBase) {
+    FONT.body = FONT.display = "'Noto Sans CJK SC'";
+    FONT.num = "Inter";
+    await document.fonts.load(`500 20px ${FONT.body}`, "字");
+    await document.fonts.load(`700 20px ${FONT.body}`, "字");
+    await document.fonts.load(`600 20px Inter`, "0");
+  }
+  for (const family of fontBase ? Object.keys(FONT_FILES) : []) {
     const [file, weight] = FONT_FILES[family];
     const f = new FontFace(family, `url(${fontBase}/${file})`, { weight });
     await f.load();
@@ -34,7 +42,11 @@ async function setup(story, data, fontBase) {
   chartCtx = chartCanvas.getContext("2d");
   background = makeBackground();
   for (const part of PARTS) part.prepare(DATA);
+  // 各段登记的图片（截图）都解码完再开始录，免得头几帧是空的
+  await Promise.all(IMAGES.map((img) => img.decode()));
 }
+
+const IMAGES = [];
 
 // 底色：上浅下深的渐变，四角再压暗一点，画面有纵深，视线落在中间
 function makeBackground() {
@@ -86,7 +98,49 @@ function renderFrame(t) {
     if (now.n < part.first || now.n > part.last) continue;
     part.draw(ctx, chartCtx, t);
   }
+  drawChapter(ctx, t);
   drawSubtitle(ctx, t);
+}
+
+// ---------- 章节：每块开头一张标题卡（序号加名字），之后左上角留一个小标签 ----------
+// STORY.chapters = [{from: 首镜, name: "爬取", no: "二"}]，由录制脚本传进来
+const CARD_SECS = 2.0;
+
+function chapterAt(t) {
+  let found = null;
+  for (const c of STORY.chapters || []) if (t >= shot(c.from).start) found = c;
+  return found;
+}
+
+function drawChapter(ctx, t) {
+  const c = chapterAt(t);
+  if (!c) return;
+  const t0 = shot(c.from).start;
+  // 标题卡：纸面盖住画面，序号和名字从遮罩里升起，再整块往上收走
+  const out = ramp(t, t0 + CARD_SECS - 0.45, t0 + CARD_SECS);
+  if (t < t0 + CARD_SECS) {
+    ctx.save();
+    ctx.globalAlpha = 1 - ease.inCubic(out);
+    ctx.drawImage(background, 0, 0);
+    const enter = ramp(t, t0 + 0.05, t0 + 0.6);
+    riseSegs(ctx, [num(c.no, 30, COLOR.acc)], W / 2, H / 2 - 70, enter, out, "center");
+    riseSegs(ctx, [disp(c.name, 96)], W / 2, H / 2 + 40, ramp(t, t0 + 0.15, t0 + 0.75), out, "center");
+    // 名字下面一道朱红短线，从中间往两边长开
+    const grow = ease.outExpo(ramp(t, t0 + 0.4, t0 + 1.0)) * (1 - ease.inCubic(out));
+    ctx.fillStyle = COLOR.acc;
+    ctx.fillRect(W / 2 - 60 * grow, H / 2 + 80, 120 * grow, 4);
+    ctx.restore();
+  }
+  // 左上角的小标签：卡片收走后出来，整块都在
+  const tag = ramp(t, t0 + CARD_SECS - 0.2, t0 + CARD_SECS + 0.3);
+  if (tag > 0) {
+    ctx.save();
+    ctx.fillStyle = COLOR.acc;
+    ctx.globalAlpha = ease.outQuint(tag);
+    ctx.fillRect(56, 44, 4, 26);
+    ctx.restore();
+    riseSegs(ctx, [num(c.no + "  ", 20, COLOR.acc), cjk(c.name, 22, COLOR.dim, 500)], 72, 66, tag);
+  }
 }
 
 // 把图表层贴到画面上。图表右边缘渐隐，镜头推近时图表不会压住右边的说明文字
