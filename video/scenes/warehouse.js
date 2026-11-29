@@ -14,13 +14,13 @@ let FULL_BOARD = null;  // FineBI 整页看板
 const DW = {
   tables: [
     // 中心
-    { name: "fact_sales", rows: "11845", x: 960, y: 520, key: "center" },
+    { name: "fact_sales", rows: "11836", x: 960, y: 520, key: "center" },
     // 汇总：上面一排
-    { name: "fact_review_summary", rows: "11845", x: 560, y: 240, key: "summary" },
+    { name: "fact_review_summary", rows: "11836", x: 560, y: 240, key: "summary" },
     { name: "fact_language_summary", rows: "16.6 万", x: 960, y: 210, key: "summary" },
-    { name: "fact_price_summary", rows: "11845", x: 1360, y: 240, key: "summary" },
+    { name: "fact_price_summary", rows: "11836", x: 1360, y: 240, key: "summary" },
     // 维度：左边
-    { name: "dim_game", rows: "12408", x: 380, y: 470, key: "dim" },
+    { name: "dim_game", rows: "12407", x: 380, y: 470, key: "dim" },
     { name: "dim_game_tag", rows: "14.2 万", x: 380, y: 640, key: "dim" },
     // 明细：右边
     { name: "fact_price_history", rows: "111 万", x: 1540, y: 420, key: "detail" },
@@ -37,12 +37,12 @@ const DW = {
 // 坐标按截图缩到 MARK_W 宽时的像素量：截图换成 2 倍图、3 倍图，框跟着按宽度缩放，不用重量
 const MARK_W = 1600;
 const BOARDS = [
-  { file: "finebi-1-sales-tier.png", marks: [{ x: 28, y: 655, w: 906, h: 128, key: "small" }, { x: 508, y: 160, w: 1066, h: 166, key: "big" }] },
+  { file: "finebi-1-sales-tier.png", marks: [{ x: 28, y: 655, w: 906, h: 128, key: "small" }, { x: 508, y: 160, w: 1066, h: 166, key: "big" }, { x: 1520, y: 655, w: 54, h: 128, key: "big" }] },
   { file: "finebi-2-price.png", label: "$10–20", marks: [{ cx: 1130, cy: 210, r: 58 }] },
-  { file: "finebi-3-tag.png", label: "多人｜开放世界", marks: [{ x: 32, y: 92, w: 644, h: 364 }] },
-  { file: "finebi-4-discount.png", label: "降 51–75%", marks: [{ x: 680, y: 290, w: 590, h: 200 }] },
+  { file: "finebi-3-tag.png", label: "多人｜开放世界", marks: [{ x: 29, y: 90, w: 398, h: 369 }, { x: 424, y: 90, w: 253, h: 203 }] },
+  { file: "finebi-4-discount.png", label: "降 51–75%", marks: [{ x: 978, y: 290, w: 293, h: 200 }] },
   { file: "finebi-5-month.png", label: "9、10 月", marks: [{ x: 1118, y: 100, w: 196, h: 500 }, { x: 764, y: 335, w: 72, h: 265, dim: true }] },
-  { file: "finebi-6-playtime.png", label: "50 小时以上", marks: [{ cx: 1474, cy: 128, r: 48 }] },
+  { file: "finebi-6-playtime.png", label: "50 小时以上", marks: [{ cx: 1475, cy: 112, r: 62 }] },
   { file: "finebi-7-language.png", label: "本地化", marks: [{ x: 384, y: 1058, w: 120, h: 58 }, { x: 864, y: 296, w: 116, h: 58 }] },
 ];
 
@@ -409,7 +409,8 @@ function drawTier(ctx, t) {
   withExit(ctx, exit, () => {
     ctx.save();
     ctx.translate(0, (1 - enter) * 60);
-    const marks = BOARDS[0].marks.map((m) => ({ mark: m, p: ramp(t, BW[m.key], BW[m.key] + 0.5) }));
+    // 念到“百万以上”时，前一个焦点（1 万以下）的框退成灰
+    const marks = BOARDS[0].marks.map((m) => ({ mark: m.key === "small" && t >= BW.big ? { ...m, dim: true } : m, p: ramp(t, BW[m.key], BW[m.key] + 0.5) }));
     drawBoard(ctx, 0, 720, 520, 1060, 760, enter, marks);
     ctx.restore();
     // 右栏：两组“占游戏｜占玩家”

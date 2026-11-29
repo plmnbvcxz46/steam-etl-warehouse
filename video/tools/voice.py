@@ -27,7 +27,9 @@ SAMPLE_RATE = 48000
 
 # 送去合成时换个写法的词：小写连写的英文会被当成一个词拼读（sqlite、etl 都念错了），
 # 拆成字母就逐个念。只改送去合成的文字，字幕和屏幕字照原文
-SPEAK = {"SQLite": "S Q Lite", "etl_log": "E T L log", "v_market": "v market", "PyMySQL": "派 MySQL", "FineBI": "Fine BI"}
+SPEAK = {"SQLite": "S Q Lite", "etl_log": "E T L log", "v_market": "v market", "PyMySQL": "派 MySQL", "FineBI": "Fine BI", "raw": "R A W",
+         # 多音字：“校”在“校准”里读 jiào，合成常读成 xiào，换同音字
+         "校准": "较准"}
 
 # 念到某句后停一下（秒）：(片, 镜) → [(停在哪句后面, 停多久)]。画面要的时间比旁白长时用，
 # 停顿插在这句之后的静音里，后面的字和动作整体往后挪

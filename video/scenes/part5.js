@@ -573,7 +573,8 @@ function drawBars5(ctx, t) {
         ctx.fill();
         ctx.restore();
       }
-      const gain = (g.data.binned_weighted.hit - g.data.signal_a.hit) * 100;
+      // 用柱上显示的一位小数相减，免得 46.0 → 50.2 写成 +4.3
+      const gain = Math.round(g.data.binned_weighted.hit * 1000) / 10 - Math.round(g.data.signal_a.hit * 1000) / 10;
       pill(ctx, [num(`+${gain.toFixed(1)}`, 56, COLOR.acc), cjk(" 个百分点", 26, COLOR.acc, 600)], (ax + bx) / 2, (Math.min(ay, by) + peak) / 2 - 42, g.jump + 0.1, Infinity);
     }
   });

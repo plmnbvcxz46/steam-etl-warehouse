@@ -297,7 +297,7 @@ function drawEtlLog(ctx, t) {
   const head = ramp(t, at - 0.2, at + 0.2);
   riseSegs(ctx, [{ text: "etl_log", family: FONT.code, size: 26, weight: 600, color: COLOR.acc }], RESULT_X, 240, head);
   ["读", "写", "丢"].forEach((h, i) => riseSegs(ctx, [cjk(h, 20, COLOR.dim)], cols[i], 290, head, 0, "right"));
-  const fmt = (v) => v.toLocaleString("en-US");
+  const fmt = (v) => String(v);
   CODE_FACTS.etlLog.forEach((row, i) => {
     const y = 336 + i * 44;
     const p = ramp(t, at + 0.2 + i * 0.12, at + 0.6 + i * 0.12);
@@ -311,7 +311,7 @@ function drawEtlLog(ctx, t) {
   ctx.fillStyle = COLOR.line;
   ctx.fillRect(RESULT_X, 336 + 9 * 44 - 22, 530 * ease.outExpo(ramp(t, total - 0.3, total + 0.3)), 2);
   const p = ramp(t, total, total + 1.2);
-  riseSegs(ctx, [cjk("合计  ", 24, COLOR.dim), num(Number(rolled(sum, p)).toLocaleString("en-US"), 40, COLOR.acc), cjk(" 行", 24, COLOR.dim)], RESULT_X, 336 + 9 * 44 + 40, ramp(t, total - 0.1, total + 0.3));
+  riseSegs(ctx, [cjk("合计  ", 24, COLOR.dim), num(String(Number(rolled(sum, p))), 40, COLOR.acc), cjk(" 行", 24, COLOR.dim)], RESULT_X, 336 + 9 * 44 + 40, ramp(t, total - 0.1, total + 0.3));
 }
 
 const RESULTS = { 1: drawRetry, 2: drawCleanLog, 3: drawSchemaKeys, 4: drawEtlLog };
