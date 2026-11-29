@@ -3,13 +3,16 @@
 flowchart TB
     subgraph S1["阶段一：采集（crawler/）"]
         direction LR
-        T1["Ars 2018 玩家数表<br/>Gamalytic 对照表<br/>人工录入真值 CSV"] -->|真值入库| A1["采集名单<br/>（游戏, 截止日）"]
-        A1 -->|"训练 2018-07-01<br/>校准 公布日<br/>查询 当天"| A2{"多路并行<br/>按站点限速"}
-        A2 --> B1["商店信息、标签名<br/>Steam 批量接口"] --> B2["评测抽样<br/>上架至截止日分 5 段"]
+        T1["ARS 2018 玩家数表<br/>Gamalytic 对照表<br/>人工录入真值 CSV"] -->|真值导入| TR[("真值表<br/>raw_ars_players_2018<br/>raw_truth_*")]
+        TR --> A1["采集名单<br/>（游戏, 截止日）"]
+        Q0[("查询名单<br/>raw_query_targets")] --> A1
+        A1 -->|"训练 2018-07-01<br/>校准 公布日<br/>查询 当天"| A2{"按数据源依次采集<br/>按站点限速"}
+        A2 --> B1["商店信息、标签名<br/>Steam 批量接口"]
         A2 --> B3["IsThereAnyDeal 游戏编号"] --> B4["价格历史<br/>IsThereAnyDeal"]
-        A2 --> B5["月度在线<br/>SteamCharts 网页"]
-        A2 --> B6["评测数<br/>15 个口径"]
-        B2 & B4 & B5 & B6 --> R1[("raw_* 14 张<br/>raw_crawl_log 断点续采")]
+        A2 --> B5["月度在线<br/>SteamCharts 网页 · 多线程"]
+        A2 --> B6["评测数<br/>15 个口径 · 多线程"]
+        A2 --> B2["评测抽样<br/>上架至截止日分 5 段 · 多线程"]
+        B1 & B2 & B3 & B4 & B5 & B6 --> R1[("raw_* 14 张<br/>raw_crawl_log 断点续采")]
     end
 
     subgraph S2["阶段二：清洗与样本（pipeline/）"]
@@ -18,13 +21,13 @@ flowchart TB
         R2 --> C2["prices<br/>按价格变动点划分时间段"]
         R2 --> C3["review_counts<br/>15 个口径合并为一行"]
         R2 --> C4["charts<br/>月度玩家时长"]
-        R2 --> C5["sales_truth<br/>三份真值合并"]
-        C1 & C2 & C3 & C4 & C5 --> C6["samples<br/>每行：一款游戏 × 一个截止日"]
+        R2 --> C5["sales_truth<br/>Gamalytic + 人工录入真值合并"]
+        R2 -->|"评测抽样 · ARS 真值 · 查询名单"| C6
+        C1 & C2 & C3 & C4 & C5 --> C6["samples<br/>每行：一款游戏 × 一个截止日<br/>按来源写 split"]
         C6 -->|过滤规则记录日志| C7[("cleaned_samples")]
-        C7 --> D1{"样本划分"}
-        D1 -->|评测 ≥ 10 条| D2["训练集"]
-        D1 --> D3["校准集"]
-        D1 --> D4["查询"]
+        C7 -->|"train · 评测 ≥ 10 条"| D2["训练集"]
+        C7 -->|"calib · 评测 ≥ 10 条 · 每款取最晚一条"| D3["校准集"]
+        C7 -->|query| D4["查询样本"]
     end
 
     subgraph S3["阶段三：建模与检验（analysis/）"]
@@ -32,28 +35,29 @@ flowchart TB
         M0["训练集"] --> M1["信号 A<br/>梯度提升树估算销量"]
         M0 --> M2["基线模型<br/>固定倍数 · 线性回归"]
         M0 --> M3["信号 B<br/>在线玩家时长 ÷ 人均游玩时长"]
-        M1 & M2 & M3 --> M9["五折交叉验证<br/>±30% 命中率 · 误差"]
+        M1 & M2 & M3 --> M9["五折交叉验证<br/>±30% 命中率 · 均方根误差"]
         M9 --> M4[("result_cv_*")]
         M4 --> M8["viz/ 图表"]
-        M1 & M3 --> M5["融合<br/>按评测数分档加权"]
-        M5 --> M6["校准<br/>留一法 · 80% 预测区间"]
+        M1 & M3 --> M6["校准<br/>A 线性 + 年龄修正 · B 平移<br/>留一法检验"]
         MC["校准集"] --> M6
-        M6 --> M7[("冻结模型<br/>frozen.joblib")]
+        M6 -->|留一法成绩| M4
+        M6 --> M5["融合<br/>按评测数分档加权"]
+        M4 -->|各档权重取自五折预测| M5
+        M5 --> M7[("冻结模型<br/>frozen.joblib · 80% 预测区间")]
     end
 
-    subgraph S4["阶段四：装载入仓（warehouse/）"]
+    subgraph S4["阶段四：抽取、转换、装载（warehouse/）"]
         direction LR
-        W0[("SQLite<br/>steam.db")] -->|抽取| W1["宽表拆分<br/>中心事实表 + 3 张汇总表"]
-        W0 -->|抽取| W2["维度表 2 张<br/>明细表 3 张"]
-        W1 & W2 --> W3["一表一事务装载<br/>外键校验失败则跳过并记录"]
-        W3 --> W4[("MySQL steam_dw<br/>11 张表 · 362 万行")]
-        W3 -->|每表记录一行| W5[("etl_log")]
+        W0[("SQLite<br/>steam.db")] -->|"抽取 cleaned_* · raw_reviews"| WT["转换<br/>宽表拆分 · 语言列转行<br/>标签拆分 · 价格拉链表"]
+        WT --> W2["维度表 2 张"] --> W1["中心事实表<br/>+ 3 张汇总表"] --> W8["明细表 3 张"]
+        W8 -->|"一表一事务<br/>外键校验失败则跳过并记录"| W4[("MySQL steam_dw<br/>11 张表 · 362 万行")]
+        W8 -->|每表记录一行| W5[("etl_log")]
         W4 --> W6["创建视图<br/>v_* 5 个"]
     end
 
     subgraph S5["阶段五：分析展示"]
         direction LR
-        V0["v_market 等视图"] --> V1["FineBI 看板<br/>7 张图"]
+        V0["5 个视图<br/>+ dim_game · dim_game_tag<br/>fact_price_summary"] --> V1["FineBI 看板<br/>7 张图"]
         V0 --> V2["网页市场看板<br/>ECharts 7 张图"]
     end
 
@@ -61,14 +65,21 @@ flowchart TB
         direction LR
         U1["搜索<br/>数仓 + Steam 商店搜索"] --> U2{"数仓中有<br/>当日样本？"}
         U2 -->|有| U4["结果 5 页<br/>估算 · 历史 · 模型 · 销量 · 反馈"]
-        U2 -->|没有| U3["实时查询 约 10 秒<br/>删除旧样本 → 采集该游戏 → 清洗 → 装载"]
+        U2 -->|没有| U3["实时查询 约 10 秒<br/>删除旧样本 → 采集该游戏<br/>→ 清洗 → 装载 → 看板重新计算"]
         U3 --> U4
-        U4 -->|调用冻结模型| U5[("fact_estimate")]
+        U4 -->|调用冻结模型| U5[("fact_sales.estimate<br/>fact_estimate")]
         U4 --> U6["提交反馈<br/>fact_feedback 待核实"]
         U6 --> U7{"管理员审核"}
-        U7 -->|采纳| U8["MySQL 事务<br/>fact_sales 写真值"]
-        U7 -->|驳回| U9["仅更新状态"]
+        U7 -->|采纳 · 带真值| U8["MySQL 事务<br/>fact_sales 写真值"]
+        U7 -->|"采纳 · 仅评价<br/>驳回"| U9["仅更新状态"]
         U8 --> U10["真值写回<br/>raw_truth_manual + 人工真值 CSV<br/>记录 etl_log · 看板重新计算"]
     end
 
-    S1 --> S2 --> S3 --> S4 --> S5 --> S6
+    S1 --> S2
+    S2 -->|训练集 · 校准集| S3
+    S3 ~~~ S4
+    S2 -->|SQLite 抽取| S4
+    S4 --> S5
+    S5 ~~~ S6
+    S4 -->|MySQL| S6
+    S3 -->|冻结模型| S6

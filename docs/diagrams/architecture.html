@@ -101,7 +101,7 @@ LAYERS.forEach((L, i) => {
   if (L.n === 5) {  // 装载条
     y += 8;
     box(CX, y, CW, LOAD_H, { stroke: C.dw, fill: "#EEF4FA" });
-    T(CX + CW / 2, y + 26, "装载 warehouse/ ：SQLite → MySQL · PyMySQL · 一表一事务 · 外键校验失败则跳过并记录 · etl_log 每表记录一行 · 362 万行约 1 分钟",
+    T(CX + CW / 2, y + 26, "ETL warehouse/ ：采集与清洗层的 SQLite → MySQL · PyMySQL · 一表一事务 · 外键校验失败则跳过并记录 · etl_log 每表记录一行 · 362 万行约 1 分钟",
       { size: 14, anchor: "middle", fill: C.dw });
     arrow(CX + CW / 2, y - 1, CX + CW / 2, y - 7, C.dw);
     y += LOAD_H;
@@ -144,14 +144,14 @@ function drawDW(x, y, w, h, c) {
   panel(sx, ty, 300, h - 28, "汇总表和明细表", c, "6 张");
   T(sx + 12, ty + 52, "汇总 · sample_id → fact_sales", { size: 12.5, fill: INK2 });
   lines(sx + 12, ty + 74, ["fact_review_summary", "fact_price_summary", "fact_language_summary"], { mono: true, size: 13 });
-  T(sx + 12, ty + 150, "明细 · appid → dim_game", { size: 12.5, fill: INK2 });
-  lines(sx + 12, ty + 172, ["fact_price_history  拉链表", "fact_players_monthly", "fact_review  174 万行"], { mono: true, size: 13 });
+  T(sx + 12, ty + 150, "明细 · 价格、在线 → dim_game", { size: 12.5, fill: INK2 });
+  lines(sx + 12, ty + 172, ["fact_price_history  拉链表", "fact_players_monthly", "fact_review  → fact_sales"], { mono: true, size: 13 });
   // 网页写入、视图、运维
   const vx = sx + 312, vw = x + w - vx;
   const ph = (h - 28 - 24) / 3;
   panel(vx, ty, vw, ph + 4, "网页写入", c, "2 张");
   lines(vx + 12, ty + 50, ["fact_estimate  估算记录", "fact_feedback  反馈记录"], { mono: true, size: 13 });
-  panel(vx, ty + ph + 16, vw, ph + 16, "视图", c, "5 个 · 给 FineBI");
+  panel(vx, ty + ph + 16, vw, ph + 16, "视图", c, "5 个 · FineBI 与网页看板");
   T(vx + 12, ty + ph + 66, "v_market · v_discount · v_season", { size: 13, mono: true });
   T(vx + 12, ty + ph + 88, "v_playtime · v_language", { size: 13, mono: true });
   panel(vx, ty + 2 * ph + 44, vw, ph - 20, "运维", c);
@@ -162,7 +162,7 @@ function drawDW(x, y, w, h, c) {
 
 // ---------------- 4 建模层
 function drawModel(x, y, w, h, c) {
-  const steps = [["样本宽表", "cleaned_samples"], ["信号 A", "梯度提升树"], ["信号 B", "在线人数推算"], ["融合", "按评测数加权"], ["校准", "80% 预测区间"], ["冻结模型", "frozen.joblib"]];
+  const steps = [["样本宽表", "cleaned_samples"], ["信号 A · B", "树模型 · 在线人数"], ["校准", "近年真值 · 留一法"], ["融合", "按评测数加权"], ["冻结模型", "80% 预测区间"]];
   const sw = 126, gap = (w - 280 - 24 - steps.length * sw) / (steps.length - 1);
   steps.forEach(([a, b], i) => {
     const sx = x + i * (sw + gap);
@@ -173,16 +173,16 @@ function drawModel(x, y, w, h, c) {
   });
   const px = x + w - 280;
   panel(px, y, 280, h, "检验", c, "analysis/");
-  lines(px + 12, y + 52, ["交叉验证  result_cv_* 2 张", "±30% 命中率 · 误差倍数", "网页调用冻结模型，不再训练"], { size: 13 });
+  lines(px + 12, y + 52, ["五折交叉验证 · 留一法", "±30% 命中率 · 均方根误差", "result_cv_* 2 张 → viz/ 图表"], { size: 13 });
 }
 
 // ---------------- 3 采集与清洗层
 function drawETL(x, y, w, h, c) {
   const w1 = 400, w2 = 470, w3 = w - w1 - w2 - 60;
   panel(x, y, w1, h, "① 采集", c, "crawler/");
-  chips(x + 12, y + 44, w1 - 24, ["商店信息", "标签", "评测数"], c);
-  chips(x + 12, y + 80, w1 - 24, ["评测抽样", "价格历史", "月度在线"], c);
-  lines(x + 12, y + 132, ["5 路并行 · raw_* 14 张", "raw_crawl_log 断点续采"], { size: 13 });
+  chips(x + 12, y + 44, w1 - 24, ["真值导入", "商店信息", "标签", "评测数"], c);
+  chips(x + 12, y + 80, w1 - 24, ["游戏编号", "评测抽样", "价格历史", "月度在线"], c);
+  lines(x + 12, y + 132, ["raw_* 14 张 · 在线、评测多线程", "raw_crawl_log 断点续采"], { size: 13 });
   const x2 = x + w1 + 30;
   arrow(x + w1 + 3, y + h / 2, x2 - 3, y + h / 2, c);
   panel(x2, y, w2, h, "② 清洗", c, "pipeline/");
@@ -191,9 +191,9 @@ function drawETL(x, y, w, h, c) {
   lines(x2 + 12, y + 132, ["过滤非游戏 · 价格按变动点分段 · 15 个口径合并", "cleaned_* 6 张 · 过滤规则记录日志"], { size: 13 });
   const x3 = x2 + w2 + 30;
   arrow(x2 + w2 + 3, y + h / 2, x3 - 3, y + h / 2, c);
-  panel(x3, y, w3, h, "③ 样本", c, "samples/");
+  panel(x3, y, w3, h, "③ 样本", c, "pipeline/samples/");
   T(x3 + 12, y + 56, "cleaned_samples", { size: 14, bold: true, mono: true });
-  lines(x3 + 12, y + 82, ["每行：一款游戏 × 一个截止日", "真值和特征同在一行", "train · calib · query"], { size: 13 });
+  lines(x3 + 12, y + 82, ["每行：一款游戏 × 一个截止日", "真值和特征同在一行", "另读评测抽样、查询名单", "train · calib · query"], { size: 13 });
 }
 
 // ---------------- 2 数据源层
@@ -231,7 +231,7 @@ function side(y0, h, title, rows) {
     else T(RX + 18, ry, "· " + k, { size: 14.5 });
   });
 }
-side(84, 380, "核心技术栈", [["语言", "Python 3.11"], ["存储", "SQLite · MySQL 8"], ["处理", "pandas · NumPy · SciPy"], ["建模", "scikit-learn"], ["驱动", "PyMySQL"], ["采集", "requests"], ["网页", "Flask · ECharts"], ["看板", "FineBI"], ["测试", "pytest"]]);
+side(84, 380, "核心技术栈", [["语言", "Python 3.11"], ["存储", "SQLite · MySQL 8"], ["处理", "pandas · NumPy"], ["建模", "scikit-learn · joblib"], ["绘图", "matplotlib"], ["驱动", "PyMySQL"], ["采集", "requests"], ["网页", "Flask · ECharts"], ["看板", "FineBI"], ["测试", "pytest"]]);
 side(480, 210, "外部服务", [["Steam 商店与评测接口"], ["IsThereAnyDeal API"], ["SteamCharts"], ["Gamalytic 公开数据"]]);
 side(706, y - 706, "核心特色", [["单款游戏实时 ETL · 约 10 秒"], ["双信号融合估算"], ["反馈审核后写回真值"], ["一表一事务装载"], ["断点续采 · 站点限速"]]);
 </script>
