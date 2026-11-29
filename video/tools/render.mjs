@@ -1,5 +1,6 @@
-// 逐帧录制讲解视频：无头浏览器打开 film.html，每一帧调一次 renderFrame(t) 再截图，
-// 截图直接喂给 ffmpeg 压成 MP4。每镜单独一个文件，改了一镜只重录这一镜，最后拼起来。
+// 逐帧录制讲解视频：无头浏览器打开 film.html，每一帧调一次 renderFrame(t)，
+// 在页面里直接从画布编码成 H.264（--enc webcodecs，默认），或截图交给 ffmpeg 编码（--enc x264 等）。
+// 每镜单独一个文件，多个浏览器同时录不同的镜；录过的镜条件没变就复用，最后拼起来。
 //
 // 用法（在仓库根目录）：
 //   node video/tools/render.mjs <构建目录> <首镜>-<末镜>                 录视频
@@ -8,30 +9,49 @@
 //   node video/tools/render.mjs <构建目录> <首镜>-<末镜> --audio              不重录画面，用 shots/ 里已有的镜重新配声音（配音 + sfx.js 里的音效）
 //   加 --keep-sfx 留下单独的音效轨 film_a-b_sfx.wav，核对音效时刻用
 //   加 --script 录 script.md 那一片（背景、爬取、数仓），镜号是 script.md 里的
+//   加 --code 录代码镜那一片（script.md 的镜 C1–C4），镜号是 C 后面的数
+//   加 --jobs 8 同时开几个浏览器（默认 8）；--enc webcodecs|x264|qsv|nvenc 怎么编码（默认 webcodecs）
+//   加 --force 3,5 重录这几镜（--force all 全部重录）：改了画面代码时用，复用判断看不出代码改了
 //   加 --skip 25 跳过这些镜（逗号分隔）
 //   以上都可以加 --eval "<代码>"，打开页面后先执行，出样品切换画法用
-// 构建目录里要先有 data.json（export_data.py 导出）和 fonts/（NotoSansSC.ttf、Inter.ttf）。
+// 构建目录里要先有 data.json（export_data.py 导出）、fonts/（NotoSansSC.ttf、Inter.ttf、JetBrainsMono.ttf），
+// 录数仓那几镜还要 img/ 下的 FineBI 截图（见 script.md 制作要点）。
 // 有 voice/（voice.py 合成）时按配音排时间、成片带声音；没有就按估算的语速排、成片无声。
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { homedir } from "node:os";
-import { spawn, execSync } from "node:child_process";
-import { createRequire } from "node:module";
-
-// Playwright 用截图技能目录里装好的那一份，不往项目里装；没有这个目录时（云端）用全局装好的那一份
-const SKILL_DIR = join(homedir(), ".claude/skills/browser-screenshot");
-const HAS_SKILL = existsSync(join(SKILL_DIR, "node_modules/playwright"));
-const { chromium } = HAS_SKILL
-  ? await import(join(SKILL_DIR, "node_modules/playwright/index.mjs"))
-  : createRequire(join(execSync("npm root -g").toString().trim(), "_"))("playwright");
+import { createHash } from "node:crypto";
+import { spawn, execFileSync } from "node:child_process";
+import { chromium, launchOptions } from "./browser.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));  // video/tools
 const VIDEO = join(HERE, "..");  // video/：剧本 script.md
 const SCENES = join(VIDEO, "scenes");  // 画面代码
 const AUDIO = join(VIDEO, "audio");  // 音效和音乐
 const FPS = 60;
+
+function option(name, fallback) {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : fallback;
+}
+// --jobs N：开 N 个浏览器同时录不同的镜。瓶颈是 CPU 上的画图，本机 20 线程实测 8 路最快
+const JOBS = Math.max(1, Number(option("--jobs", 8)));
+// --enc x264|qsv|nvenc：qsv 用 Intel 核显编码，nvenc 用 NVIDIA 显卡（要驱动 610 以上）。
+// 编码不是瓶颈（x264 压 1080p 每秒 200 多帧），慢在浏览器截图，提速靠 --jobs
+const ENCODER = {
+  x264: ["-c:v", "libx264", "-preset", "medium", "-crf", "17", "-tune", "animation", "-pix_fmt", "yuv420p"],
+  qsv: ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "20", "-pix_fmt", "nv12"],
+  nvenc: ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-pix_fmt", "yuv420p"],
+  webcodecs: [],
+}[option("--enc", "webcodecs")];
+if (!ENCODER) throw new Error("--enc 只能是 x264、qsv、nvenc 或 webcodecs");
+// webcodecs：在页面里用 Chrome 的硬件编码器直接编，见 renderShotWebCodecs
+const WEBCODECS = option("--enc", "webcodecs") === "webcodecs";
+const WEBCODECS_BITRATE = 24e6;  // 1080p60 的平面动画，24 Mbps 看不出压缩痕迹
+// 用软件编码：实测 Chrome 的硬件编码没走 NVIDIA 编码器，帧从显卡搬回来反而更慢
+// （单路镜 2：软件 40 帧/秒、硬件 30；8 路镜 1–12：软件 173、硬件 154）
+const WEBCODECS_HW = "prefer-software";
 
 // ---------- 语速和每镜的时长 ----------
 // 构建目录里有 voice/（voice.py 合成的配音）就用配音里每个字的真实时刻；
@@ -46,8 +66,15 @@ const EXTRA = { default: 0.35, 1: 1.6, 5: 0.6, 6: 1.4, 7: 1.0, 8: 0.6, 9: 1.6, 1
 const LEAD2 = { 1: 2.6, 4: 2.3, 10: 2.4, 16: 2.8, 17: 0.8, 19: 0.6 };  // 每块第一镜开头 2 秒是标题卡
 const EXTRA2 = { default: 0.9, 2: 1.4, 3: 1.6, 9: 1.4, 15: 1.4, 16: 1.5, 17: 1.0, 18: 3.0, 19: 4.0, 20: 2.5 };
 
-// --script：录 script.md 那一片（film2.html），否则录原来的建模那一片（script.md 第三板块的表格，film.html）
+// 代码镜 C1–C4 的留白：没有标题卡，代码行先升起来再开口
+const LEAD3 = { default: 1.0 };
+const EXTRA3 = { default: 2.0 };
+
+// --script：录 script.md 那一片（film2.html）；--code：录代码镜那一片（film3.html，镜号是 C 后面的数）；
+// 都不加录原来的建模那一片（script.md 第三板块的表格，film.html）
 const SCRIPT = process.argv.includes("--script");
+const CODE = process.argv.includes("--code");
+const PAGE = CODE ? "film3" : SCRIPT ? "film2" : "film";
 // 第五块网页录屏的实际长度：--timeline 时不读（录之前要的是计划的时间表）
 const REC_PATH = join(resolve(process.argv[2]), "rec_shots.json");
 const REC = SCRIPT && !process.argv.includes("--timeline") && existsSync(REC_PATH) ? JSON.parse(readFileSync(REC_PATH, "utf8")) : { lens: {} };
@@ -70,14 +97,14 @@ function speechWeights(text) {
 
 // 分镜表的一行长这样：| 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |
 // 单元格里的竖线都是全角“｜”，所以按半角 | 切开是安全的
-// 新写的几块（script.md）是列表：“**镜 N（S 秒）**”下面一行“- 旁白：……”
-function readScript() {
+// 新写的几块（script.md）是列表：“**镜 N（S 秒）**”下面一行“- 旁白：……”；代码镜是“**镜 CN（…）**”
+function readScript(prefix) {
   const text = readFileSync(join(VIDEO, "script.md"), "utf8");
   const shots = [];
   let n = null;
   for (const line of text.split("\n")) {
-    const head = line.match(/^\*\*镜 (\d+)/);
-    if (head) n = Number(head[1]);
+    const head = line.match(/^\*\*镜 (C?)(\d+)/);
+    if (head) n = head[1] === prefix ? Number(head[2]) : null;
     const voice = line.match(/^- 旁白：(.+)$/);
     if (voice && n !== null) shots.push({ n, voice: voice[1].trim() });
   }
@@ -86,11 +113,11 @@ function readScript() {
 
 function readStoryboard(voiceDir) {
   const shots = [];
-  if (SCRIPT) shots.push(...readScript());
+  if (SCRIPT || CODE) shots.push(...readScript(CODE ? "C" : ""));
   else {
     const text = readFileSync(join(VIDEO, "script.md"), "utf8");
     for (const line of text.split("\n")) {
-      if (!/^\| \d+ \| \d+ \|/.test(line)) continue;
+      if (!/^\|\s*\d+\s*\|\s*\d+\s*\|/.test(line)) continue;
       const cells = line.split("|").slice(1, -1).map((c) => c.trim());
       if (cells.length !== 5) throw new Error(`分镜这一行不是 5 列：${line}`);
       shots.push({ n: Number(cells[0]), voice: cells[4] });
@@ -99,8 +126,8 @@ function readStoryboard(voiceDir) {
 
   let start = 0;
   for (const shot of shots) {
-    const lead = (SCRIPT ? LEAD2 : LEAD)[shot.n] ?? LEAD.default;
-    const extra = (SCRIPT ? EXTRA2 : EXTRA)[shot.n] ?? EXTRA.default;
+    const lead = (CODE ? LEAD3 : SCRIPT ? LEAD2 : LEAD)[shot.n] ?? (CODE ? LEAD3 : LEAD).default;
+    const extra = (CODE ? EXTRA3 : SCRIPT ? EXTRA2 : EXTRA)[shot.n] ?? (CODE ? EXTRA3 : EXTRA).default;
     // times[i]：第 i 个字开始念的时刻；times[字数] 是念完的时刻
     if (voiceDir) {
       // 有配音：开口的那一刻落在镜头开始后 lead 秒，每个字的时刻照配音来。
@@ -167,22 +194,23 @@ function writeSrt(shots, path, offset) {
 // ---------- 浏览器 ----------
 
 async function openFilm(buildDir, story) {
-  const browser = await chromium.launch({
-    env: HAS_SKILL ? { ...process.env, LD_LIBRARY_PATH: join(SKILL_DIR, "vendor-lib") } : process.env,
-  });
+  const browser = await chromium.launch(launchOptions());
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   page.on("pageerror", (e) => console.error("页面出错：", e));
   page.on("console", (m) => m.type() === "error" && console.error("页面报错：", m.text()));
 
-  // 页面用一个假域名打开，请求由这里从硬盘上取：页面代码在仓库里，数据和字体在构建目录里
-  await page.route("http://film.local/**", (route) => {
+  // 页面用一个假域名打开，请求由这里从硬盘上取：页面代码在仓库里，数据和字体在构建目录里。
+  // 用 https：WebCodecs 只在安全上下文里有
+  await page.route("https://film.local/**", (route) => {
     const name = new URL(route.request().url()).pathname.slice(1);
     const fromBuild = name === "data.json" || name.startsWith("fonts/") || name.startsWith("img/");
-    route.fulfill({ path: fromBuild ? join(buildDir, name) : join(SCENES, name) });
+    // 代码镜要读仓库里的源文件：src/ 下的请求从仓库根目录取
+    const fromRepo = name.startsWith("src/");
+    route.fulfill({ path: fromBuild ? join(buildDir, name) : fromRepo ? join(VIDEO, "..", name) : join(SCENES, name) });
   });
-  await page.goto(`http://film.local/${SCRIPT ? "film2" : "film"}.html`);
+  await page.goto(`https://film.local/${PAGE}.html`);
   const data = JSON.parse(readFileSync(join(buildDir, "data.json"), "utf8"));
-  const fontBase = existsSync(join(buildDir, "fonts")) ? "http://film.local/fonts" : null;
+  const fontBase = existsSync(join(buildDir, "fonts")) ? "https://film.local/fonts" : null;
   await page.evaluate(async ([s, d, f]) => await setup(s, d, f), [story, data, fontBase]);
   return { browser, page };
 }
@@ -192,13 +220,80 @@ async function frameJpeg(page, t) {
   return page.screenshot({ type: "jpeg", quality: 94 });
 }
 
+// 在页面里编码：每帧画完直接从画布取帧交给 Chrome 的硬件 H.264 编码器，
+// 只把压好的码流传回来，省掉截图、JPEG 和逐帧传图。码流先存成 .h264，再由 ffmpeg 原样装进 MP4
+const PAGE_ENCODER = (HWACCEL) => {
+  window.__startEncoder = (fps, bitrate) => {
+    window.__chunks = [];
+    window.__encError = null;
+    window.__enc = new VideoEncoder({
+      output: (chunk) => {
+        const bytes = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(bytes);
+        window.__chunks.push(bytes);
+      },
+      error: (e) => { window.__encError = String(e); },
+    });
+    window.__enc.configure({
+      codec: "avc1.640033", width: W, height: H, framerate: fps, bitrate, bitrateMode: "variable",
+      hardwareAcceleration: HWACCEL, latencyMode: "quality", avc: { format: "annexb" },
+    });
+  };
+  // 画 [f0, f1) 这几帧并送进编码器；编码器排队太长时等它消化，免得显存堆满
+  window.__encodeFrames = async (start, f0, f1, fps) => {
+    const canvas = document.getElementById("film");
+    for (let f = f0; f < f1; f++) {
+      renderFrame(start + f / fps);
+      const frame = new VideoFrame(canvas, { timestamp: Math.round((f * 1e6) / fps), duration: Math.round(1e6 / fps) });
+      window.__enc.encode(frame, { keyFrame: f % (fps * 2) === 0 });
+      frame.close();
+      while (window.__enc.encodeQueueSize > 6) await new Promise((r) => window.__enc.addEventListener("dequeue", r, { once: true }));
+      if (window.__encError) throw new Error(window.__encError);
+    }
+  };
+  // 取走目前编好的码流（base64），done 时先等编码器全部吐完
+  window.__takeChunks = async (done) => {
+    if (done) {
+      await window.__enc.flush();
+      window.__enc.close();
+    }
+    if (window.__encError) throw new Error(window.__encError);
+    const blob = new Blob(window.__chunks);
+    window.__chunks = [];
+    const url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+    return url.slice(url.indexOf(",") + 1);
+  };
+};
+
+async function renderShotWebCodecs(page, shot, outPath) {
+  const frames = Math.round(shot.secs * FPS);
+  const raw = outPath.replace(/\.mp4$/, ".h264");
+  await page.evaluate(PAGE_ENCODER, WEBCODECS_HW);
+  await page.evaluate(([fps, rate]) => window.__startEncoder(fps, rate), [FPS, WEBCODECS_BITRATE]);
+  const parts = [];
+  for (let f = 0; f < frames; f += 60) {
+    await page.evaluate(([s, a, b, fps]) => window.__encodeFrames(s, a, b, fps), [shot.start, f, Math.min(frames, f + 60), FPS]);
+    parts.push(Buffer.from(await page.evaluate(() => window.__takeChunks(false)), "base64"));
+  }
+  parts.push(Buffer.from(await page.evaluate(() => window.__takeChunks(true)), "base64"));
+  writeFileSync(raw, Buffer.concat(parts));
+  // 码流里带的帧率不对，输入端用 -r 强制按 60 帧/秒排时间戳（-framerate 不管用）
+  await run("ffmpeg", ["-y", "-loglevel", "error", "-r", String(FPS), "-f", "h264", "-i", raw,
+    "-c:v", "copy", outPath]);
+  unlinkSync(raw);
+  // 帧数对不上说明编码器丢了帧，直接报错
+  const got = Number(execFileSync("ffprobe", ["-v", "error", "-count_packets", "-select_streams", "v:0",
+    "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", outPath]).toString().trim());
+  if (got !== frames) throw new Error(`镜 ${shot.n} 应有 ${frames} 帧，编出 ${got} 帧`);
+}
+
 // 录一镜：逐帧画、截图，图片从管道直接进 ffmpeg
 async function renderShot(page, shot, outPath) {
+  if (WEBCODECS) return renderShotWebCodecs(page, shot, outPath);
   const ffmpeg = spawn("ffmpeg", [
     "-y", "-loglevel", "error",
     "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", String(FPS), "-i", "-",
-    "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-tune", "animation",
-    "-pix_fmt", "yuv420p", outPath,
+    ...ENCODER, outPath,
   ], { stdio: ["pipe", "inherit", "inherit"] });
   const frames = Math.round(shot.secs * FPS);
   for (let f = 0; f < frames; f++) {
@@ -366,10 +461,15 @@ if (process.argv.includes("--timeline")) {
 }
 for (const s of chosen) console.log(`镜 ${s.n}：${s.start.toFixed(2)} 秒起，${s.secs.toFixed(2)} 秒`);
 // 章节：script.md 那一片三块，建模那一片一块。序号用阿拉伯数字，和左上角的小标签一致
-const chapters = SCRIPT
+// 代码镜不出标题卡（card: false），左上角的小标签跟它插进去的那一块
+const chapters = CODE
+  ? [{ from: 1, no: "02", name: "爬取", card: false }, { from: 3, no: "04", name: "数仓", card: false }]
+  : SCRIPT
   ? [{ from: 1, no: "01", name: "背景" }, { from: 4, no: "02", name: "爬取" }, { from: 10, no: "04", name: "数仓" }, { from: 16, no: "05", name: "查询" }]
   : [{ from: 1, no: "03", name: "建模预测" }];
-const { browser, page } = await openFilm(buildDir, { shots: all, chapters, rec: REC });
+// 后面插了代码镜的镜（见 assemble.sh）：这几镜的东西不在下一镜开头退场
+const cuts = SCRIPT ? [6, 9, 11, 12] : [];
+const { browser, page } = await openFilm(buildDir, { shots: all, chapters, rec: REC, cuts });
 // --eval "<代码>"：打开页面后先执行一段代码，出样品时切换画法用，比如 --eval "BOX_STYLE='slant'"
 await page.evaluate((list) => { window.SKIPPED = list; }, [...SKIP]);
 const evalIndex = process.argv.indexOf("--eval");
@@ -393,20 +493,49 @@ if (process.argv.includes("--beats")) {
     await page.screenshot({ path: join(dir, `t${t.toFixed(2).padStart(6, "0")}.png`) });
   }
 } else {
-  const shotDir = join(buildDir, SCRIPT ? "shots2" : "shots");
+  const shotDir = join(buildDir, CODE ? "shots3" : SCRIPT ? "shots2" : "shots");
   mkdirSync(shotDir, { recursive: true });
   const audioOnly = process.argv.includes("--audio");
-  const list = [];
-  for (const shot of chosen) {
-    const out = join(shotDir, `shot${String(shot.n).padStart(2, "0")}.mp4`);
-    if (!audioOnly) {
-      const began = Date.now();
-      await renderShot(page, shot, out);
-      console.log(`镜 ${shot.n} 录完，用了 ${((Date.now() - began) / 1000).toFixed(0)} 秒`);
+  const outOf = (shot) => join(shotDir, `shot${String(shot.n).padStart(2, "0")}.mp4`);
+  const list = chosen.map((shot) => `file '${outOf(shot)}'`);
+  if (!audioOnly) {
+    // 录过的镜复用：每镜旁边存一份录它时的条件（.key.json），条件没变就跳过。
+    // 条件不含镜的起点：前面的镜变长变短，这一镜的画面不变。
+    // 改了画面代码（scenes/*.js）不会自动发现：用 --force 3,5 重录这几镜，--force all 全部重录
+    const force = option("--force", "");
+    const dataHash = createHash("sha1").update(readFileSync(join(buildDir, "data.json"))).digest("hex").slice(0, 12);
+    const keyOf = (shot) => JSON.stringify({ secs: shot.secs, voice: shot.voice, enc: option("--enc", "webcodecs"), data: dataHash, rec: REC_LENS[shot.n] ?? null });
+    const keyPath = (shot) => outOf(shot).replace(/\.mp4$/, ".key.json");
+    const fresh = (shot) => force !== "all" && !force.split(",").map(Number).includes(shot.n)
+      && existsSync(outOf(shot)) && existsSync(keyPath(shot)) && readFileSync(keyPath(shot), "utf8") === keyOf(shot);
+    const reused = chosen.filter(fresh);
+    if (reused.length) console.log(`复用已录好的 ${reused.length} 镜：${reused.map((s) => s.n).join(", ")}`);
+    // 长镜先录，N 个浏览器从同一个队列里取镜，谁空了谁取下一镜
+    const queue = chosen.filter((s) => !fresh(s)).sort((a, b) => b.secs - a.secs);
+    const jobs = Math.min(JOBS, queue.length);
+    const pages = [page];
+    for (let i = 1; i < jobs; i++) pages.push((await openFilm(buildDir, { shots: all, chapters, rec: REC, cuts })).page);
+    for (const p of pages.slice(1)) {
+      await p.evaluate((l) => { window.SKIPPED = l; }, [...SKIP]);
+      if (evalIndex > 0) await p.evaluate(process.argv[evalIndex + 1]);
     }
-    list.push(`file '${out}'`);
+    const began = Date.now();
+    let frames = 0;
+    await Promise.all(pages.map(async (p) => {
+      for (let shot; (shot = queue.shift()); ) {
+        const t0 = Date.now();
+        if (existsSync(keyPath(shot))) unlinkSync(keyPath(shot));
+        await renderShot(p, shot, outOf(shot));
+        writeFileSync(keyPath(shot), keyOf(shot));
+        frames += Math.round(shot.secs * FPS);
+        console.log(`镜 ${shot.n} 录完，${((Date.now() - t0) / 1000).toFixed(0)} 秒；剩 ${queue.length} 镜`);
+      }
+    }));
+    const secs = (Date.now() - began) / 1000;
+    if (frames) console.log(`${chosen.length - reused.length} 镜 ${frames} 帧，${jobs} 路，用了 ${secs.toFixed(0)} 秒，${(frames / secs).toFixed(1)} 帧/秒`);
+    for (const p of pages.slice(1)) await p.context().browser().close();
   }
-  const name = `${SCRIPT ? "script" : "film"}_${first}-${last}`;
+  const name = `${CODE ? "code" : SCRIPT ? "script" : "film"}_${first}-${last}`;
   const final = join(buildDir, `${name}.mp4`);
   const silent = voiceDir ? join(buildDir, `${name}_silent.mp4`) : final;
   writeFileSync(join(buildDir, `${name}.txt`), list.join("\n") + "\n");

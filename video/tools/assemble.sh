@@ -1,35 +1,50 @@
 #!/bin/bash
-# 拼成片：01 背景、02 爬取（script.md 镜 1–9）→ 03 建模预测（script.md 第三板块，跳过原片镜 25）
-# → 04 数仓（script.md 镜 10–15）→ 05 查询（script.md 镜 16–20 的纸面，叠上网页录屏）。
+# 拼成片：01 背景、02 爬取（script.md 镜 1–9，镜 6、9 后面各插一个代码镜 C1、C2）
+# → 03 建模预测（script.md 第三板块，跳过原片镜 25）
+# → 04 数仓（script.md 镜 10–15，镜 11、12 后面各插代码镜 C3、C4）
+# → 05 查询（script.md 镜 16–20 的纸面，叠上网页录屏；还没录时先不拼这一块）。
+# 插代码镜的位置要和 render.mjs 里的 cuts（这几镜不在下一镜开头退场）一致。
 # 没有配音：整片垫背景音乐（music/in-the-lobby.ogg，CC0），循环，开头淡入、结尾淡出。
 #
-# 先录好（在仓库根目录）：
-#   node video/tools/render.mjs video/build 1-15 --script
-#   node video/tools/render.mjs video/build 16-20 --script     （先跑 record.mjs，见它开头）
-#   node video/tools/render.mjs video/build 1-28 --skip 25
-# 再跑：bash video/tools/assemble.sh video/build
+# 先录好（在 video/build 里）：
+#   node ../tools/render.mjs . 1-15 --script
+#   node ../tools/render.mjs . 1-4 --code
+#   node ../tools/render.mjs . 1-28 --skip 25
+#   node ../tools/render.mjs . 16-20 --script     （先跑 record.mjs，见它开头）
+# 再跑：bash ../tools/assemble.sh .
 set -euo pipefail
 BUILD=$(realpath "$1")
+# Windows 上的 ffmpeg 认不出 Git Bash 的 /d/... 路径，换成 D:/... 的写法
+if command -v cygpath > /dev/null; then BUILD=$(cygpath -m "$BUILD"); fi
 HERE=$(dirname "$(realpath "$0")")
 cd "$BUILD"
 
 # 05 查询：录屏缩到 1440×810，贴进纸面上的框（query.js 的 REC），标题卡收走时淡入
-ffmpeg -y -loglevel error -i script_16-20.mp4 -i query_raw.mp4 -filter_complex \
-  "[1:v]scale=1440:810:flags=lanczos,format=yuva420p,fade=t=in:st=1.8:d=0.4:alpha=1[r];[0:v][r]overlay=70:96:shortest=1,format=yuv420p[v]" \
-  -map "[v]" -c:v libx264 -preset medium -crf 17 -r 60 query_part.mp4
+QUERY=""
+if [ -f script_16-20.mp4 ] && [ -f query_raw.mp4 ]; then
+  ffmpeg -y -loglevel error -i script_16-20.mp4 -i query_raw.mp4 -filter_complex \
+    "[1:v]scale=1440:810:flags=lanczos,format=yuva420p,fade=t=in:st=1.8:d=0.4:alpha=1[r];[0:v][r]overlay=70:96:shortest=1,format=yuv420p[v]" \
+    -map "[v]" -c:v libx264 -preset medium -crf 17 -r 60 query_part.mp4
+  QUERY="$BUILD/query_part.mp4"
+else
+  echo "查询块（镜 16–20）还没录，成片先不含这一块"
+fi
 
+s2() { for n in "$@"; do echo "file '$BUILD/shots2/shot$n.mp4'"; done; }
+s3() { for n in "$@"; do echo "file '$BUILD/shots3/shot$n.mp4'"; done; }
 {
-  for n in 01 02 03 04 05 06 07 08 09; do echo "file '$BUILD/shots2/shot$n.mp4'"; done
+  s2 01 02 03 04 05 06; s3 01; s2 07 08 09; s3 02
   for n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 26 27 28; do echo "file '$BUILD/shots/shot$n.mp4'"; done
-  for n in 10 11 12 13 14 15; do echo "file '$BUILD/shots2/shot$n.mp4'"; done
-  echo "file '$BUILD/query_part.mp4'"
+  s2 10 11; s3 03; s2 12; s3 04; s2 13 14 15
+  if [ -n "$QUERY" ]; then echo "file '$QUERY'"; fi
 } > final.txt
-ffmpeg -y -loglevel error -f concat -safe 0 -i final.txt -c copy final_silent.mp4
+# 各镜编码参数不同（查询块是 x264），统一重新压一遍再拼
+ffmpeg -y -loglevel error -f concat -safe 0 -i final.txt -c:v libx264 -preset medium -crf 17 -tune animation -pix_fmt yuv420p -r 60 final_silent.mp4
 
 SECS=$(ffprobe -v error -show_entries format=duration -of csv=p=0 final_silent.mp4)
-FADE=$(python3 -c "print(max(0, $SECS - 4))")
+FADE=$(awk -v s="$SECS" 'BEGIN { print (s > 4 ? s - 4 : 0) }')
 ffmpeg -y -loglevel error -i final_silent.mp4 -stream_loop -1 -i "$HERE/../audio/music/in-the-lobby.ogg" -filter_complex \
   "[1:a]loudnorm=I=-24:TP=-3,aresample=48000,atrim=duration=$SECS,afade=t=in:d=2,afade=t=out:st=$FADE:d=4[a]" \
   -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 160k -shortest final.mp4
 rm final_silent.mp4
-echo "成片：$BUILD/final.mp4（$(python3 -c "s=$SECS; print(f'{int(s//60)} 分 {s%60:.0f} 秒')")）"
+echo "成片：$BUILD/final.mp4（$(awk -v s="$SECS" 'BEGIN { printf "%d 分 %.0f 秒", int(s / 60), s % 60 }')）"

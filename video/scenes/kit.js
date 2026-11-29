@@ -29,12 +29,17 @@ function s1(n) {
   const s = shot(n);
   return s.start + s.secs;
 }
-// 这一镜的东西什么时候退场：下一镜开始时往上升出去，0.4 秒走完
+// 这一镜的东西什么时候退场：下一镜开始时往上升出去，0.4 秒走完。
+// 后面插了代码镜的镜（STORY.cuts）不留退场：下一镜接在代码镜后面，开头不能再冒出这一镜的东西
+function isCut(n) {
+  return (STORY.cuts || []).includes(n);
+}
 function exitOf(n, t) {
+  if (isCut(n)) return t >= s1(n) ? 1 : 0;
   return ramp(t, s1(n) - 0.05, s1(n) + 0.35);
 }
 function visible(n, t) {
-  return t >= s0(n) && t < s1(n) + 0.4;
+  return t >= s0(n) && t < s1(n) + (isCut(n) ? 0 : 0.4);
 }
 
 // 一个直角框：边框从左上角起一笔画出来，progress 0 到 1

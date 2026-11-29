@@ -15,11 +15,14 @@ const COLOR = {
   pointAlpha: 0.22,                 // 散点平时的不透明度：纸面上点多了容易糊成一团
 };
 // body 小字和标签；display 标题、公式、单位；num 数字。中文用思源黑体，数字用 Inter
-const FONT = { body: "NotoSC", display: "NotoSC", displayWeight: 700, num: "Inter", numWeight: 600 };
+// code 是代码镜的等宽字，代码里的中文注释落到思源黑体
+const FONT = { body: "NotoSC", display: "NotoSC", displayWeight: 700, num: "Inter", numWeight: 600, code: "JBMono, NotoSC" };
 // 字体文件：family 名字 → 文件名和可用字重（文件放在构建目录的 fonts/ 里）
 const FONT_FILES = {
   NotoSC: ["NotoSansSC.ttf", "100 900"],
   Inter: ["Inter.ttf", "100 900"],
+  // 代码字关掉连字：!= >= == 不连成 ≠ ≥ 这类符号，免得看代码的人误读
+  JBMono: ["JetBrainsMono.ttf", "100 800", '"calt" 0, "liga" 0'],
 };
 
 // ---------- 时间和缓动 ----------
