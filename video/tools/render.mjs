@@ -2,10 +2,10 @@
 // 截图直接喂给 ffmpeg 压成 MP4。每镜单独一个文件，改了一镜只重录这一镜，最后拼起来。
 //
 // 用法（在仓库根目录）：
-//   node slides/video/render.mjs <构建目录> <首镜>-<末镜>                 录视频
-//   node slides/video/render.mjs <构建目录> <首镜>-<末镜> --at 3.2,10-12/8   只截这些时刻的图（秒；a-b/n 是 a 到 b 均匀取 n 张）
-//   node slides/video/render.mjs <构建目录> <首镜>-<末镜> --beats              打印每个动作的时刻
-//   node slides/video/render.mjs <构建目录> <首镜>-<末镜> --audio              不重录画面，用 shots/ 里已有的镜重新配声音（配音 + sfx.js 里的音效）
+//   node video/tools/render.mjs <构建目录> <首镜>-<末镜>                 录视频
+//   node video/tools/render.mjs <构建目录> <首镜>-<末镜> --at 3.2,10-12/8   只截这些时刻的图（秒；a-b/n 是 a 到 b 均匀取 n 张）
+//   node video/tools/render.mjs <构建目录> <首镜>-<末镜> --beats              打印每个动作的时刻
+//   node video/tools/render.mjs <构建目录> <首镜>-<末镜> --audio              不重录画面，用 shots/ 里已有的镜重新配声音（配音 + sfx.js 里的音效）
 //   加 --keep-sfx 留下单独的音效轨 film_a-b_sfx.wav，核对音效时刻用
 //   加 --script 录 script.md 那一片（背景、爬取、数仓），镜号是 script.md 里的
 //   加 --skip 25 跳过这些镜（逗号分隔）
@@ -27,7 +27,10 @@ const { chromium } = HAS_SKILL
   ? await import(join(SKILL_DIR, "node_modules/playwright/index.mjs"))
   : createRequire(join(execSync("npm root -g").toString().trim(), "_"))("playwright");
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = dirname(fileURLToPath(import.meta.url));  // video/tools
+const VIDEO = join(HERE, "..");  // video/：剧本 script.md
+const SCENES = join(VIDEO, "scenes");  // 画面代码
+const AUDIO = join(VIDEO, "audio");  // 音效和音乐
 const FPS = 60;
 
 // ---------- 语速和每镜的时长 ----------
@@ -69,7 +72,7 @@ function speechWeights(text) {
 // 单元格里的竖线都是全角“｜”，所以按半角 | 切开是安全的
 // 新写的几块（script.md）是列表：“**镜 N（S 秒）**”下面一行“- 旁白：……”
 function readScript() {
-  const text = readFileSync(join(HERE, "script.md"), "utf8");
+  const text = readFileSync(join(VIDEO, "script.md"), "utf8");
   const shots = [];
   let n = null;
   for (const line of text.split("\n")) {
@@ -85,7 +88,7 @@ function readStoryboard(voiceDir) {
   const shots = [];
   if (SCRIPT) shots.push(...readScript());
   else {
-    const text = readFileSync(join(HERE, "script.md"), "utf8");
+    const text = readFileSync(join(VIDEO, "script.md"), "utf8");
     for (const line of text.split("\n")) {
       if (!/^\| \d+ \| \d+ \|/.test(line)) continue;
       const cells = line.split("|").slice(1, -1).map((c) => c.trim());
@@ -175,7 +178,7 @@ async function openFilm(buildDir, story) {
   await page.route("http://film.local/**", (route) => {
     const name = new URL(route.request().url()).pathname.slice(1);
     const fromBuild = name === "data.json" || name.startsWith("fonts/") || name.startsWith("img/");
-    route.fulfill({ path: fromBuild ? join(buildDir, name) : join(HERE, name) });
+    route.fulfill({ path: fromBuild ? join(buildDir, name) : join(SCENES, name) });
   });
   await page.goto(`http://film.local/${SCRIPT ? "film2" : "film"}.html`);
   const data = JSON.parse(readFileSync(join(buildDir, "data.json"), "utf8"));
@@ -278,7 +281,7 @@ function buildSfx(cues, sounds, offset, secs, outPath) {
     const s = sounds[sound];
     if (s === null) continue;  // 设成 null 的声音是这一版不用的
     if (!loaded[sound]) {
-      const samples = readWav(join(HERE, "sfx", s.file));
+      const samples = readWav(join(AUDIO, "sfx", s.file));
       const peak = samples.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
       const gain = Math.pow(10, s.db / 20) / peak;
       loaded[sound] = samples.map((x) => x * gain);
@@ -311,7 +314,7 @@ async function mixAll(voiceWav, sfxWav, music, from, secs, outPath) {
   const stereo = "aformat=sample_rates=48000:channel_layouts=stereo";
   let graph = `[0:a]${stereo},asplit=2[voice][key];[1:a]${stereo}[sfx];`;
   if (music) {
-    args.push("-stream_loop", "-1", "-i", join(HERE, music.file));
+    args.push("-stream_loop", "-1", "-i", join(AUDIO, music.file));
     const fadeIn = from === 0 ? "afade=t=in:d=1.5," : "";
     graph += `[2:a]${stereo},loudnorm=I=${music.lufs}:TP=-6,aresample=48000,` +
       `atrim=start=${from.toFixed(3)}:duration=${secs.toFixed(3)},asetpts=PTS-STARTPTS,` +

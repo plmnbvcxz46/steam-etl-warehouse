@@ -2,7 +2,7 @@
 # render.mjs 读这些时刻排画面：动作挂在“念到某个词”上，换成真配音画面自动对上。
 #
 # 用法（仓库根目录，需要环境变量 DASHSCOPE_API_KEY；两个包临时拉，不装进项目环境）：
-#   uv run --no-project --with dashscope --with numpy python slides/video/voice.py slides/video/build 1-28
+#   uv run --no-project --with dashscope --with numpy python video/tools/voice.py video/build 1-28
 # 产出 build/voice/shotNN.wav 和 shotNN.json。文字和参数都没变的镜不重新合成，只重算时刻；
 # 要重配某镜就删掉它的两个文件。重配过的镜必须重录画面。
 import difflib
@@ -26,7 +26,7 @@ SAMPLE_RATE = 48000
 def read_narration():
     """script.md 第三板块（建模预测）的分镜表每行：| 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |，取镜号和配音。"""
     shots = {}
-    for line in (HERE / "script.md").read_text(encoding="utf8").splitlines():
+    for line in (HERE.parent / "script.md").read_text(encoding="utf8").splitlines():
         if not re.match(r"^\| \d+ \| \d+ \|", line):
             continue
         cells = [c.strip() for c in line.split("|")[1:-1]]

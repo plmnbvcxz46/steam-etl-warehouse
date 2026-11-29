@@ -4,10 +4,10 @@
 # 没有配音：整片垫背景音乐（music/in-the-lobby.ogg，CC0），循环，开头淡入、结尾淡出。
 #
 # 先录好（在仓库根目录）：
-#   node slides/video/render.mjs slides/video/build 1-15 --script
-#   node slides/video/render.mjs slides/video/build 16-20 --script     （先跑 record.mjs，见它开头）
-#   node slides/video/render.mjs slides/video/build 1-28 --skip 25
-# 再跑：bash slides/video/assemble.sh slides/video/build
+#   node video/tools/render.mjs video/build 1-15 --script
+#   node video/tools/render.mjs video/build 16-20 --script     （先跑 record.mjs，见它开头）
+#   node video/tools/render.mjs video/build 1-28 --skip 25
+# 再跑：bash video/tools/assemble.sh video/build
 set -euo pipefail
 BUILD=$(realpath "$1")
 HERE=$(dirname "$(realpath "$0")")
@@ -28,7 +28,7 @@ ffmpeg -y -loglevel error -f concat -safe 0 -i final.txt -c copy final_silent.mp
 
 SECS=$(ffprobe -v error -show_entries format=duration -of csv=p=0 final_silent.mp4)
 FADE=$(python3 -c "print(max(0, $SECS - 4))")
-ffmpeg -y -loglevel error -i final_silent.mp4 -stream_loop -1 -i "$HERE/music/in-the-lobby.ogg" -filter_complex \
+ffmpeg -y -loglevel error -i final_silent.mp4 -stream_loop -1 -i "$HERE/../audio/music/in-the-lobby.ogg" -filter_complex \
   "[1:a]loudnorm=I=-24:TP=-3,aresample=48000,atrim=duration=$SECS,afade=t=in:d=2,afade=t=out:st=$FADE:d=4[a]" \
   -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 160k -shortest final.mp4
 rm final_silent.mp4
