@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { spawn, execSync } from "node:child_process";
 import { createRequire } from "node:module";
 
-const { chromium } = createRequire(join(execSync("npm root -g").toString().trim(), "_"))("playwright");
+import { chromium, launchOptions } from "./browser.mjs";
 const buildDir = resolve(process.argv[2]);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const URL = "http://127.0.0.1:5000/";
@@ -39,7 +39,7 @@ const T0 = shot(16).start;  // 片子里镜 16 的起点，录的时候对应 cl
 
 // ---------- 浏览器 ----------
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1536, height: 864 }, deviceScaleFactor: 1, locale: "zh-CN" });
 page.on("pageerror", (e) => console.error("页面出错：", e.message));
 

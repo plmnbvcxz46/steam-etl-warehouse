@@ -31,7 +31,9 @@ const DW = {
   box: { w: 300, h: 84 },
 };
 
-// 截图和要框出来的地方（截图自己的像素坐标）；circle 是圆圈，其余是矩形
+// 截图和要框出来的地方；circle 是圆圈，其余是矩形。
+// 坐标按截图缩到 MARK_W 宽时的像素量：截图换成 2 倍图、3 倍图，框跟着按宽度缩放，不用重量
+const MARK_W = 1600;
 const BOARDS = [
   { file: "finebi-1-sales-tier.png", marks: [{ x: 28, y: 655, w: 906, h: 128, key: "small" }, { x: 508, y: 160, w: 1066, h: 166, key: "big" }] },
   { file: "finebi-2-price.png", label: "$10–20", marks: [{ cx: 1130, cy: 210, r: 58 }] },
@@ -343,7 +345,8 @@ function drawBoard(ctx, i, cx, cy, fitW, fitH, alpha, marks) {
   ctx.lineWidth = 2;
   ctx.strokeRect(r.x - 16, r.y - 16, r.w + 32, r.h + 32);
   ctx.drawImage(img, r.x, r.y, r.w, r.h);
-  // 朱红框：marks 是 [{mark, p}]
+  // 朱红框：marks 是 [{mark, p}]；ms 把标注坐标换算到画面上
+  const ms = (r.s * img.naturalWidth) / MARK_W;
   for (const { mark, p } of marks) {
     if (p <= 0) continue;
     const color = mark.dim ? COLOR.dim : COLOR.acc;
@@ -351,11 +354,11 @@ function drawBoard(ctx, i, cx, cy, fitW, fitH, alpha, marks) {
       const pts = [];
       for (let k = 0; k <= 48; k++) {
         const a = -Math.PI / 2 + (k / 48) * Math.PI * 2;
-        pts.push([r.x + (mark.cx + Math.cos(a) * mark.r) * r.s, r.y + (mark.cy + Math.sin(a) * mark.r) * r.s]);
+        pts.push([r.x + (mark.cx + Math.cos(a) * mark.r) * ms, r.y + (mark.cy + Math.sin(a) * mark.r) * ms]);
       }
       growLine(ctx, pts, ease.outQuint(p), { color, width: 4 });
     } else {
-      growBox(ctx, r.x + mark.x * r.s, r.y + mark.y * r.s, mark.w * r.s, mark.h * r.s, p, { color, width: 4 });
+      growBox(ctx, r.x + mark.x * ms, r.y + mark.y * ms, mark.w * ms, mark.h * ms, p, { color, width: 4 });
     }
   }
   ctx.restore();

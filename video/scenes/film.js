@@ -22,13 +22,14 @@ async function setup(story, data, fontBase) {
   if (!fontBase) {
     FONT.body = FONT.display = "'Noto Sans CJK SC'";
     FONT.num = "Inter";
+    FONT.code = "'JetBrains Mono', 'Noto Sans CJK SC', monospace";
     await document.fonts.load(`500 20px ${FONT.body}`, "字");
     await document.fonts.load(`700 20px ${FONT.body}`, "字");
     await document.fonts.load(`600 20px Inter`, "0");
   }
   for (const family of fontBase ? Object.keys(FONT_FILES) : []) {
-    const [file, weight] = FONT_FILES[family];
-    const f = new FontFace(family, `url(${fontBase}/${file})`, { weight });
+    const [file, weight, featureSettings] = FONT_FILES[family];
+    const f = new FontFace(family, `url(${fontBase}/${file})`, featureSettings ? { weight, featureSettings } : { weight });
     await f.load();
     document.fonts.add(f);
   }
@@ -41,12 +42,15 @@ async function setup(story, data, fontBase) {
   chartCanvas.height = H;
   chartCtx = chartCanvas.getContext("2d");
   background = makeBackground();
+  // 各段登记的异步准备（比如代码镜读源文件）都完成再排画面
+  await Promise.all(LOADS);
   for (const part of PARTS) part.prepare(DATA);
   // 各段登记的图片（截图）都解码完再开始录，免得头几帧是空的
   await Promise.all(IMAGES.map((img) => img.decode()));
 }
 
 const IMAGES = [];
+const LOADS = [];
 
 // 底色：上浅下深的渐变，四角再压暗一点，画面有纵深，视线落在中间
 function makeBackground() {
@@ -116,9 +120,10 @@ function drawChapter(ctx, t) {
   const c = chapterAt(t);
   if (!c) return;
   const t0 = shot(c.from).start;
-  // 标题卡：纸面盖住画面，序号和名字从遮罩里升起，再整块往上收走
+  // 标题卡：纸面盖住画面，序号和名字从遮罩里升起，再整块往上收走。card: false 的章节不出卡片，小标签一开始就在
+  const card = c.card !== false;
   const out = ramp(t, t0 + CARD_SECS - 0.45, t0 + CARD_SECS);
-  if (t < t0 + CARD_SECS) {
+  if (card && t < t0 + CARD_SECS) {
     ctx.save();
     ctx.globalAlpha = 1 - ease.inCubic(out);
     ctx.drawImage(background, 0, 0);
@@ -132,7 +137,7 @@ function drawChapter(ctx, t) {
     ctx.restore();
   }
   // 左上角的小标签：卡片收走后出来，整块都在
-  const tag = ramp(t, t0 + CARD_SECS - 0.2, t0 + CARD_SECS + 0.3);
+  const tag = card ? ramp(t, t0 + CARD_SECS - 0.2, t0 + CARD_SECS + 0.3) : 1;
   if (tag > 0) {
     ctx.save();
     ctx.fillStyle = COLOR.acc;
