@@ -24,9 +24,9 @@ SAMPLE_RATE = 48000
 
 
 def read_narration():
-    """分镜表每行：| 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |，取镜号和配音。"""
+    """script.md 第三板块（建模预测）的分镜表每行：| 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |，取镜号和配音。"""
     shots = {}
-    for line in (HERE / "storyboard.md").read_text(encoding="utf8").splitlines():
+    for line in (HERE / "script.md").read_text(encoding="utf8").splitlines():
         if not re.match(r"^\| \d+ \| \d+ \|", line):
             continue
         cells = [c.strip() for c in line.split("|")[1:-1]]

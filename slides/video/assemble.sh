@@ -1,5 +1,5 @@
 #!/bin/bash
-# 拼成片：01 背景、02 爬取（script.md 镜 1–9）→ 03 建模预测（storyboard.md，跳过镜 25）
+# 拼成片：01 背景、02 爬取（script.md 镜 1–9）→ 03 建模预测（script.md 第三板块，跳过原片镜 25）
 # → 04 数仓（script.md 镜 10–15）→ 05 查询（script.md 镜 16–20 的纸面，叠上网页录屏）。
 # 没有配音：整片垫背景音乐（music/in-the-lobby.ogg，CC0），循环，开头淡入、结尾淡出。
 #

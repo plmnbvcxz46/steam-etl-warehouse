@@ -43,7 +43,7 @@ const EXTRA = { default: 0.35, 1: 1.6, 5: 0.6, 6: 1.4, 7: 1.0, 8: 0.6, 9: 1.6, 1
 const LEAD2 = { 1: 2.6, 4: 2.3, 10: 2.4, 16: 2.8, 17: 0.8, 19: 0.6 };  // 每块第一镜开头 2 秒是标题卡
 const EXTRA2 = { default: 0.9, 2: 1.4, 3: 1.6, 9: 1.4, 15: 1.4, 16: 1.5, 17: 1.0, 18: 3.0, 19: 4.0, 20: 2.5 };
 
-// --script：录 script.md 那一片（film2.html），否则录原来的建模那一片（storyboard.md、film.html）
+// --script：录 script.md 那一片（film2.html），否则录原来的建模那一片（script.md 第三板块的表格，film.html）
 const SCRIPT = process.argv.includes("--script");
 // 第五块网页录屏的实际长度：--timeline 时不读（录之前要的是计划的时间表）
 const REC_PATH = join(resolve(process.argv[2]), "rec_shots.json");
@@ -85,7 +85,7 @@ function readStoryboard(voiceDir) {
   const shots = [];
   if (SCRIPT) shots.push(...readScript());
   else {
-    const text = readFileSync(join(HERE, "storyboard.md"), "utf8");
+    const text = readFileSync(join(HERE, "script.md"), "utf8");
     for (const line of text.split("\n")) {
       if (!/^\| \d+ \| \d+ \|/.test(line)) continue;
       const cells = line.split("|").slice(1, -1).map((c) => c.trim());
