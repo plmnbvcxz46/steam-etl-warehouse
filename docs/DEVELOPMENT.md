@@ -78,30 +78,36 @@ $$
 原则：
 
 - 依赖单向流动，下游只读上游产物，不回写，也不反向调用。只有 `crawler` 发网络请求。
-- 采什么由一份名单决定（`crawler.appids.pick_appids`），每一项是（游戏, 截止日）：训练集是 Ars 表的游戏配 2018-07-01，校准集是各真值表的每一行配它的公布日期，查询过的游戏配查询当天。截止日只从名单来，各数据源没有自己的默认截止日。真值来源的清单也只写在这里一处，新增来源时采集和清洗都不用改别处。
+- 采什么由一份名单决定（`etl.crawler.appids.pick_appids`），每一项是（游戏, 截止日）：训练集是 Ars 表的游戏配 2018-07-01，校准集是各真值表的每一行配它的公布日期，查询过的游戏配查询当天。截止日只从名单来，各数据源没有自己的默认截止日。真值来源的清单也只写在这里一处，新增来源时采集和清洗都不用改别处。
 - `common` 在最底层，四个模块都可以导入它；它不导入任何业务模块，也不放业务规则。项目根目录与各固定路径只在 `common` 中定义一次。
 - 截止日截断、样本划分等规则在 `pipeline` 中只实现一次，各处复用。
 - 三层数据都在同一个 SQLite 数据库 `data/steam.db` 中，用表名前缀 `raw_`、`cleaned_`、`result_` 区分。`raw_*` 永不删除；其余两层和模型文件都是派生数据，删掉后依次运行 `pipeline`、`analysis`、`viz` 即可重建。
 - 数据过滤不静默丢行，每条规则都写日志。
 
-目录结构：
+目录结构（代码在 `src/` 下，`pip install -e .` 装一次后用 `python -m 包.模块` 运行）：
 
 ```
-crawler/   pipeline/   analysis/   viz/   # 四个模块；crawler、pipeline 各有总入口 python -m crawler、python -m pipeline，analysis、viz 的入口为 python -m 模块.脚本
-  crawler/sources/                       # 一个数据源一个文件：ars、gamalytic、manual_truth（三个导入真值的各有入口 python -m crawler.sources.<数据源>）、itad、review_counts、reviews、steamcharts、store_items（只有干活的函数，由总入口调用）
-  pipeline/ 现有脚本                      # games、prices、review_counts、charts、sales_truth，各有入口 python -m pipeline.<脚本>；样本表是一个包 pipeline/samples/，入口为 python -m pipeline.samples；总入口按顺序全部重建
-  viz/ 现有脚本                           # k_by_reviews、reviews_vs_players、method_comparison、tree_params、feature_importance、signal_b_fit、signal_b_comparison、fusion_comparison、fusion_by_reviews、calibration_comparison、calibration_age
-  analysis/                              # evaluation（读训练样本、分折、算误差、存成绩）、model_inputs（样本表转模型输入）、baselines（固定倍数、线性回归两个对照）、signal_a（树模型，三种方法的五折成绩）、tree_params（参数比较）、feature_importance（特征按组重要性）、signal_b（信号 B 的五折成绩，和 A 在能算 B 的游戏上比）、fusion（两路按评测数分档加权融合的五折成绩）、calibration（校准集上两路的校准、融合和留一法成绩）
-  crawler/ 其余文件                       # appids（采集名单：每一项是游戏加截止日）、请求、采集日志
-common/                                  # 各模块共用的小工具：路径、日志、时间；不含业务逻辑
-query/                                   # 单款查询入口 python -m query <appid>：记一行、采这一款、重跑清洗、用冻结的模型估算
-tests/                                   # 采集、清洗、样本表、评估、画图的单元测试
-data/                                    # steam.db、models/、logs/ 的内容不入 git（除 raw_* 外可重建）；data/source/ 的原始 CSV（Ars 原件、手填真值表）入 git
-figures/                                 # 生成的图，入 git；改了画图或分析代码就重画，和代码一起提交
-docs/                                    # 设计（DEVELOPMENT）、推导（DERIVATIONS）、决策记录（devlog）、讲解稿（PRESENTATION）
+src/
+├── common/                 路径、日志、时间；不含业务逻辑，各模块都可导入
+├── etl/
+│   ├── crawler/            总入口 python -m etl.crawler
+│   │   ├── sources/        一个数据源一个文件：ars、gamalytic、manual_truth（各有入口）、itad、review_counts、reviews、steamcharts、store_items
+│   │   └── 其余文件         appids（采集名单）、请求、采集日志
+│   ├── pipeline/           总入口 python -m etl.pipeline，按顺序全部重建
+│   │   ├── 各脚本           games、prices、review_counts、charts、sales_truth，各有入口 python -m etl.pipeline.<脚本>
+│   │   └── samples/        样本表，入口 python -m etl.pipeline.samples
+│   └── warehouse/          SQLite → MySQL，入口 python -m etl.warehouse；sql/ 是建表和视图
+├── model/
+│   ├── analysis/           evaluation、model_inputs、baselines、signal_a、tree_params、feature_importance、signal_b、fusion、calibration，入口 python -m model.analysis.<脚本>
+│   ├── query/              单款查询 python -m model.query <appid>：记一行、采这一款、重跑清洗、用冻结的模型估算
+│   └── viz/                k_by_reviews、reviews_vs_players、method_comparison、tree_params、feature_importance、signal_b_fit、signal_b_comparison、fusion_comparison、fusion_by_reviews、calibration_comparison、calibration_age
+└── web/                    Flask 网站，python -m web
+tests/                      单元测试，按 etl/、model/、web/ 分
+data/                       steam.db、models/、logs/ 不入 git（除 raw_* 外可重建）；source/ 的原始 CSV 入 git
+docs/                       设计、讲稿、决策记录；figures/model/ 是 viz 画的图（入 git，改了画图或分析代码就重画），figures/finebi/ 是 FineBI 截图
 ```
 
-技术栈：Python 3.11+、`requests`、`pandas`、`numpy`、`scipy`、`scikit-learn`、`joblib`、SQLite、`matplotlib`。
+技术栈：Python 3.11+、`requests`、`pandas`、`numpy`、`scikit-learn`、`joblib`、SQLite、`matplotlib`。
 
 ### 3.2 数据表
 
@@ -163,7 +169,7 @@ docs/                                    # 设计（DEVELOPMENT）、推导（DE
 
 ### 3.3 单款查询
 
-入口为 `python -m query <appid> [--workers 路数]`，截止日为当天（UTC）。依次：在 `raw_query_targets` 记一行；调用总采集用的同一批函数采这一款（名单只有它）；另起进程跑 `python -m pipeline`，样本表多出这一款的 `query` 行，特征和训练、校准走同一段代码；读这一行和冻结文件 `data/models/frozen.joblib`，按校准时的公式估算，打印估计值、80% 区间和置信标签。一次约 1 分钟，其中清洗约 26 秒。查询只做预测，不重新拟合；不是游戏、还没上架或没有评测时说明原因并结束。估算公式写在 `query` 里（十来行，只套冻结的系数）。
+入口为 `python -m model.query <appid> [--workers 路数]`，截止日为当天（UTC）。依次：在 `raw_query_targets` 记一行；调用总采集用的同一批函数采这一款（名单只有它）；另起进程跑 `python -m etl.pipeline`，样本表多出这一款的 `query` 行，特征和训练、校准走同一段代码；读这一行和冻结文件 `data/models/frozen.joblib`，按校准时的公式估算，打印估计值、80% 区间和置信标签。一次约 1 分钟，其中清洗约 26 秒。查询只做预测，不重新拟合；不是游戏、还没上架或没有评测时说明原因并结束。估算公式写在 `query` 里（十来行，只套冻结的系数）。
 
 ## 4. 数据
 
@@ -185,7 +191,7 @@ docs/                                    # 设计（DEVELOPMENT）、推导（DE
 
 - 按站点限速；请求设超时，遇到限流或服务器错误时退避重试。
 - 采集结果直接写入 `raw_*` 表，中断后重跑同一命令即可从断点继续，已有数据不重复请求。
-- 采集只有一条命令 `python -m crawler [--workers 路数]`，按固定顺序跑：真值入库（名单要读它）、商店信息和标签名（评测抽样要用上架时刻切段）、ITAD 编号和价格历史、在线人数、评测计数和评测抽样。商店、价格、在线人数按游戏采一次；评测计数和抽样按（游戏, 截止日）采，同一个截止日的游戏放一组。新增真值后重跑，只会采新出现的游戏和截止日。
+- 采集只有一条命令 `python -m etl.crawler [--workers 路数]`，按固定顺序跑：真值入库（名单要读它）、商店信息和标签名（评测抽样要用上架时刻切段）、ITAD 编号和价格历史、在线人数、评测计数和评测抽样。商店、价格、在线人数按游戏采一次；评测计数和抽样按（游戏, 截止日）采，同一个截止日的游戏放一组。新增真值后重跑，只会采新出现的游戏和截止日。
 - 评测计数请求量大（每款 15 次），可以几路同时发请求（总入口的 `--workers`）。发请求由线程池做，写库只由主线程做；限速对所有线程合计。
 - 商店信息用批量接口采集：一次请求查 200 款（实测 400 款会被拒绝），全部一万三千多款约 70 次请求。原先用的 `appdetails` 接口一次只能查一款，且按 IP 限流（实测约每 5 分钟 200 次），全量要 5 个多小时，已停用。
 - 已从商店下架的游戏，评测接口返回为空，在 `raw_crawl_log` 记“未收录”，不写数据行，重跑时不再请求。
@@ -287,7 +293,7 @@ docs/                                    # 设计（DEVELOPMENT）、推导（DE
 | 线性回归 | 210 | 0.824 | 36.3% |
 | 树模型 | 211 | 0.699 | 46.2% |
 
-特征重要性按组算（`analysis/feature_importance.py`，`experiment = feature_importance`）：模型训练好后，把考题里一组列的值打乱，看成绩变差多少，变差越多说明模型越依赖这组。好比考试时把某道题的条件涂乱，分数掉得越多，这道题越靠这个条件。打乱只换考题、不重新训练，每折训练一次。按组而不按单列：标签有 192 列，单看每列都很小；价格几列意思相近，只打乱一列，模型还能靠另一列补上。一组的几列用同一种打乱顺序，组内的搭配保留，只切断它们和这款游戏的对应。sklearn 的这种树模型不自带重要性；按“被用来切分几次”算的重要性又偏向取值多的列，所以不用。和参数比较一样换 5 种分折方式各跑一遍。
+特征重要性按组算（`src/model/analysis/feature_importance.py`，`experiment = feature_importance`）：模型训练好后，把考题里一组列的值打乱，看成绩变差多少，变差越多说明模型越依赖这组。好比考试时把某道题的条件涂乱，分数掉得越多，这道题越靠这个条件。打乱只换考题、不重新训练，每折训练一次。按组而不按单列：标签有 192 列，单看每列都很小；价格几列意思相近，只打乱一列，模型还能靠另一列补上。一组的几列用同一种打乱顺序，组内的搭配保留，只切断它们和这款游戏的对应。sklearn 的这种树模型不自带重要性；按“被用来切分几次”算的重要性又偏向取值多的列，所以不用。和参数比较一样换 5 种分折方式各跑一遍。
 
 结果（5 种分折的平均；不打乱时 0.700、45.6%，完全不用特征的固定倍数为 1.018、26.1%）：
 
@@ -322,7 +328,7 @@ $$
 | 2 到 5 年 | 4.59 | 4.18 | 3.94 |
 | 5 年以上 | 5.23 | 4.91 | 4.06 |
 
-这张表画成了图 `figures/model/calibration_age.png`（`viz.calibration_age`）。树照旧规律把老游戏估高、刚上架的估低（校准集里刚上架的多是“首周卖了多少”，评测还没跟上销量，$k$ 偏高）。树看不到近年的真值，只能在校准这一步纠正。只有 $\gamma_0$、$\beta$ 两个系数时 $\beta \approx 0.483$，只能把树的估计整体压扁一半；加上年龄项后 $\beta$ 回到约 0.93，树的其余判断基本可以原样采用，留一法均方根误差从 0.683 降到 0.641。这一项的改进集中在少数几款游戏上（不设年龄下限时 80% 来自 5 款），所以年龄设 30 天的下限，系数不被刚上架几天的游戏带着走；不设下限时误差更低（0.598），但对下限怎么取很敏感。
+这张表画成了图 `docs/figures/model/calibration_age.png`（`model.viz.calibration_age`）。树照旧规律把老游戏估高、刚上架的估低（校准集里刚上架的多是“首周卖了多少”，评测还没跟上销量，$k$ 偏高）。树看不到近年的真值，只能在校准这一步纠正。只有 $\gamma_0$、$\beta$ 两个系数时 $\beta \approx 0.483$，只能把树的估计整体压扁一半；加上年龄项后 $\beta$ 回到约 0.93，树的其余判断基本可以原样采用，留一法均方根误差从 0.683 降到 0.641。这一项的改进集中在少数几款游戏上（不设年龄下限时 80% 来自 5 款），所以年龄设 30 天的下限，系数不被刚上架几天的游戏带着走；不设下限时误差更低（0.598），但对下限怎么取很敏感。
 
 原设计另有两项：政策后评测占比 $\delta \cdot p_{\text{post}}$（评测政策 2019-11-01 变化）和评测数 $\eta \cdot \ln R$。留一法下加上它们误差都不降（没有年龄项时 0.683 变成 0.686、0.688），没有采用；$p_{\text{post}}$ 用各段评测总数按时间近似，`post_policy` 口径没有采。换成线性回归（训练集上学的 210 列或 18 列，或直接在校准集上用 1 到 8 个特征回归）也都不如树模型加校准。校准样本只有一百多条，系数越少越稳。
 
@@ -380,9 +386,9 @@ $$
 
 信号 B 的残差均值（$\ln \hat{S}_B$ 平均比真值低多少）在训练集五折上约为 0：拟合 $a$、$b$ 时常数 $a$ 已经吸收了整体偏差，训练集上不加修正项。校准集上 B 整体高估约 10%，加一个残差均值修正项（整体平移 $-0.096$），留一法下每款用其余游戏的平均偏差。B 也拟合一条直线的话单看 B 更好（0.434），融合后反而差（校准公式加年龄项之前比的，0.437 对 0.404），所以只平移。
 
-训练集上的五折成绩（`analysis.fusion`，两路的预测取自 `analysis.signal_a`、`analysis.signal_b`，各档占比按其余四折算）：能算 B 的 3722 款，A 0.602、B 0.578、简单平均 0.448、按档加权 0.446，±30% 命中率 53.1%、49.4%、63.4%、63.5%，两路误差的相关系数 0.15；全部 9623 款里，只用 A 0.699、46.2%，简单平均 0.653、50.2%，按档加权 0.653、50.2%。各档 A 的占比约 0.42 到 0.57。不分档、整体一个占比时（A 约 0.48）成绩与简单平均相同；分 2 到 10 档的几种分法误差都在 0.4464 到 0.4469（修正上架日之前用临时脚本比的），取整数切点、每档在训练集里至少四百多款的 5 档。
+训练集上的五折成绩（`model.analysis.fusion`，两路的预测取自 `model.analysis.signal_a`、`model.analysis.signal_b`，各档占比按其余四折算）：能算 B 的 3722 款，A 0.602、B 0.578、简单平均 0.448、按档加权 0.446，±30% 命中率 53.1%、49.4%、63.4%、63.5%，两路误差的相关系数 0.15；全部 9623 款里，只用 A 0.699、46.2%，简单平均 0.653、50.2%，按档加权 0.653、50.2%。各档 A 的占比约 0.42 到 0.57。不分档、整体一个占比时（A 约 0.48）成绩与简单平均相同；分 2 到 10 档的几种分法误差都在 0.4464 到 0.4469（修正上架日之前用临时脚本比的），取整数切点、每档在训练集里至少四百多款的 5 档。
 
-预测区间直接取融合结果的留一法误差：两路共享评测者时长、误差不独立，直接用融合结果的误差就不必单独估计两路的相关程度。原定按正态假设取 $e^{\pm 1.96\sigma}$（95%），实算后改为经验分位数、取 80%：没有 B 的游戏 $\sigma = 0.84$，95% 区间是 0.19 到 5.23 倍，宽到没有参考价值；误差也不对称（没有 B 时往高估错得更多），数分位数比套正态更贴实际。没有 B 的只有 38 款，取 90% 时边界只由两头各约 2 款决定，80% 时各约 4 款。结果（`analysis.calibration` 打印）：有 B 的 0.59 到 1.73 倍，没有 B 的 0.42 到 3.32 倍。分位数就是从这批误差里数出来的，同一批游戏上的覆盖率按定义就是 80%，不另报。推导见 [DERIVATIONS.md](archive/DERIVATIONS.md)“预测区间”一节。
+预测区间直接取融合结果的留一法误差：两路共享评测者时长、误差不独立，直接用融合结果的误差就不必单独估计两路的相关程度。原定按正态假设取 $e^{\pm 1.96\sigma}$（95%），实算后改为经验分位数、取 80%：没有 B 的游戏 $\sigma = 0.84$，95% 区间是 0.19 到 5.23 倍，宽到没有参考价值；误差也不对称（没有 B 时往高估错得更多），数分位数比套正态更贴实际。没有 B 的只有 38 款，取 90% 时边界只由两头各约 2 款决定，80% 时各约 4 款。结果（`model.analysis.calibration` 打印）：有 B 的 0.59 到 1.73 倍，没有 B 的 0.42 到 3.32 倍。分位数就是从这批误差里数出来的，同一批游戏上的覆盖率按定义就是 80%，不另报。推导见 [DERIVATIONS.md](archive/DERIVATIONS.md)“预测区间”一节。
 
 ### 5.4 置信标签
 
@@ -412,7 +418,7 @@ $$
 
 对校准/测试集中的每一款游戏做留一法：把它拿出来，用其余游戏拟合信号 A 的校准公式和信号 B 的平移量，然后分别预测信号 A、信号 B 和融合结果，把这三个预测与真值比较。被测游戏不能出现在任何拟合数据里；融合的各档占比来自训练集，训练时已去掉校准集里的游戏。留一法只用来评估，产出的是一组成绩，不产出最终使用的参数。
 
-校准集的留一法成绩（`analysis.calibration`，评测至少 10 条的 116 款，其中两路都有的 78 款）：
+校准集的留一法成绩（`model.analysis.calibration`，评测至少 10 条的 116 款，其中两路都有的 78 款）：
 
 | 做法 | 全部 116 款 | 两路都有的 78 款 |
 | --- | --- | --- |
@@ -436,7 +442,7 @@ $$
 - 信号 A 的校准系数 $\gamma_0$、$\beta$、$c$ 和信号 B 的平移量：用全部校准/测试集拟合。
 - 融合的各档占比：取训练集五折的误差计算。区间的上下倍数：取全部校准/测试集上融合结果的留一法误差计算。
 
-全量拟合的结果保存后即冻结：`python -m analysis.calibration` 跑完把树模型、标签清单、$\gamma_0$、$\beta$、$c$、B 的 $a$、$b$ 和平移量、各档占比、区间倍数存进 `data/models/frozen.joblib`（不入 git）。存的树是去掉校准集重合游戏后训练的那棵，校准系数是对着它定的，两者配套。单款查询和展示都只读这份结果，不再拟合。报告中的准确度一律引用留一法的成绩，而不是全量拟合后在同一批数据上的成绩，因为后者用到了被测游戏本身，会偏乐观。
+全量拟合的结果保存后即冻结：`python -m model.analysis.calibration` 跑完把树模型、标签清单、$\gamma_0$、$\beta$、$c$、B 的 $a$、$b$ 和平移量、各档占比、区间倍数存进 `data/models/frozen.joblib`（不入 git）。存的树是去掉校准集重合游戏后训练的那棵，校准系数是对着它定的，两者配套。单款查询和展示都只读这份结果，不再拟合。报告中的准确度一律引用留一法的成绩，而不是全量拟合后在同一批数据上的成绩，因为后者用到了被测游戏本身，会偏乐观。
 
 ### 6.3 比较指标
 
@@ -482,8 +488,8 @@ $$
 | 三 | 管道 | 清洗、对齐、特征、样本划分。`cleaned_games`、`cleaned_review_counts`、`cleaned_prices`、`cleaned_charts_monthly` 已完成；样本表的训练集、校准集、查询行已完成（含信号 B 的总游玩小时），清洗统一到总入口 | 已完成 |
 | 四 | 信号 A | 树模型、校准、评估框架、留一法评估 | 已完成：评估框架、两个对照（固定倍数、线性回归）、树模型的五折评估、参数比较、特征按组重要性、校准和留一法评估 |
 | 五 | 信号 B 与融合 | 信号 B、融合、置信标签 | 已完成：在线人数采集、总游玩小时 $H$、人均小时拟合、信号 B 的五折成绩、按评测数分档加权的融合及其五折成绩、校准集上 B 的平移和融合的留一法成绩、80% 预测区间、置信标签已完成 |
-| 六 | 全量拟合 | 用全部数据拟合最终模型与参数，保存后冻结 | 已完成：并在 `analysis.calibration` 里 |
-| 七 | 可视化与查询 | 生成全部图表；单款查询入口。已有的图见 `figures/`（训练集上的 5 张、信号 B 两张、融合四张、校准三张），单款查询入口已完成 | 已完成 |
+| 六 | 全量拟合 | 用全部数据拟合最终模型与参数，保存后冻结 | 已完成：并在 `model.analysis.calibration` 里 |
+| 七 | 可视化与查询 | 生成全部图表；单款查询入口。已有的图见 `docs/figures/`（训练集上的 5 张、信号 B 两张、融合四张、校准三张），单款查询入口已完成 | 已完成 |
 | 八 | 收尾 | 报告、案例 | 未开始 |
 
 ### 8.2 候选改进
@@ -511,7 +517,7 @@ $$
 
 ## 9. ETL
 
-ETL 是抽取（Extract）、转换（Transform）、装载（Load）三步，把 SQLite（`data/steam.db`）里清洗好的数据搬进 MySQL 数仓 `steam_dw`，代码在 `warehouse/load.py`。建模那条线见 3.1，这里只写数仓这条。
+ETL 是抽取（Extract）、转换（Transform）、装载（Load）三步，把 SQLite（`data/steam.db`）里清洗好的数据搬进 MySQL 数仓 `steam_dw`，代码在 `src/etl/warehouse/load.py`。建模那条线见 3.1，这里只写数仓这条。
 
 ### 9.1 总览
 
@@ -528,7 +534,7 @@ flowchart LR
     W -.->|采纳的真值：写回| S
 ```
 
-`python -m warehouse` 依次：建表（`sql/01_tables.sql`，已有的表不动）、逐张抽取转换装载（`warehouse/load.py`）、建视图（`sql/02_views.sql`），最后打印各表行数。可以随时重跑，约 1 分钟装完 362 万行。
+`python -m etl.warehouse` 依次：建表（`src/etl/warehouse/sql/01_tables.sql`，已有的表不动）、逐张抽取转换装载（`src/etl/warehouse/load.py`）、建视图（`src/etl/warehouse/sql/02_views.sql`），最后打印各表行数。可以随时重跑，约 1 分钟装完 362 万行。
 
 1. 全量 ETL：从 SQLite 抽取清洗好的表，转换后装进 MySQL，见 9.2–9.4。
 2. 分析：FineBI 和网页市场看板都读 MySQL 的视图，见第 11 节。
@@ -545,7 +551,7 @@ flowchart LR
 | `cleaned_charts_monthly` | `fact_players_monthly` |
 | `raw_reviews` | `fact_review`，只取样本里那些游戏在那个截止日抽到的评测 |
 
-`result_cv_*` 和冻结模型不进数仓：成绩只给 `viz/` 画图，冻结模型由网页直接读文件。
+`result_cv_*` 和冻结模型不进数仓：成绩只给 `src/model/viz/` 画图，冻结模型由网页直接读文件。
 
 ### 9.3 转换
 
@@ -572,8 +578,8 @@ flowchart LR
 
 网页上查一款游戏，先查 MySQL 里有没有它今天的 `query` 样本；没有，就后台依次跑两步，整趟约 10 秒，各步用时见 12.3：
 
-1. `python -m query <appid>`：清掉这款旧的 `query` 数据，几路同时把这一款采进 SQLite，只清洗这一款。一款游戏只留一个 `query` 样本，再查就覆盖：商店信息、价格历史、月度在线、评测都重采，截止日记的是这次采集的日期。
-2. `python -m warehouse --appid <appid>`：从 SQLite 只读这一款，各表只删、只写这一款的行，不建视图、不统计行数（视图现查，不用重建）。各表还是一张一个事务、一张记一行 `etl_log`。这一款的 `query` 样本全删了重插，`estimate` 回到空，网页打开时用冻结模型重算，写进 `fact_sales.estimate` 和 `fact_estimate`。
+1. `python -m model.query <appid>`：清掉这款旧的 `query` 数据，几路同时把这一款采进 SQLite，只清洗这一款。一款游戏只留一个 `query` 样本，再查就覆盖：商店信息、价格历史、月度在线、评测都重采，截止日记的是这次采集的日期。
+2. `python -m etl.warehouse --appid <appid>`：从 SQLite 只读这一款，各表只删、只写这一款的行，不建视图、不统计行数（视图现查，不用重建）。各表还是一张一个事务、一张记一行 `etl_log`。这一款的 `query` 样本全删了重插，`estimate` 回到空，网页打开时用冻结模型重算，写进 `fact_sales.estimate` 和 `fact_estimate`。
 
 装完看板在后台重算。
 
@@ -628,7 +634,7 @@ flowchart LR
 - 若未提供 `claimed_value`（仅定性反馈）：仅将 `fact_feedback.status` 更新为 `采纳`，不改真值也不回流。
 - 若提供了 `claimed_value`：
   - **MySQL 侧（同一事务）**：将 `fact_feedback.status` 更新为 `采纳`。若 `report_date` 等于这款 `query` 样本的 `cutoff_date`，同时更新这个样本的 `fact_sales.truth_value`；若不等于（历史日期快照，或样本已被覆盖），不动 `query` 样本的 `truth_value`（避免旧销量配新评测数造成时间错位），仅在 `fact_sales` 恰好已有 `(appid, report_date)` 这一行时顺手更新该行。
-  - **SQLite 回流与日志**：按 `(appid, report_date)` 写入 SQLite 的 `raw_truth_manual`（`INSERT OR REPLACE`）并同步追加到 `data/source/sales_truth_manual.csv`（防止下次 `python -m crawler` 整表覆盖丢失），同时向 `etl_log` 写入一条回流记录（成功/失败及摘要）。后续重跑 `crawler → pipeline → warehouse` 时，历史快照会自动补齐该日期的特征并作为 `calib` 样本入仓。
+  - **SQLite 回流与日志**：按 `(appid, report_date)` 写入 SQLite 的 `raw_truth_manual`（`INSERT OR REPLACE`）并同步追加到 `data/source/sales_truth_manual.csv`（防止下次 `python -m etl.crawler` 整表覆盖丢失），同时向 `etl_log` 写入一条回流记录（成功/失败及摘要）。后续重跑 `crawler → pipeline → warehouse` 时，历史快照会自动补齐该日期的特征并作为 `calib` 样本入仓。
 
 ### 10.5 运维表
 
@@ -666,11 +672,11 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 
 ## 12. 网页
 
-`python -m web` 启动，浏览器打开 `http://127.0.0.1:5000`。Flask 一个文件（`web/app.py`），页面分三个文件：`web/templates/index.html`、`web/static/style.css`、`web/static/app.js`。页面设计见 `web/DESIGN.md`。
+`python -m web` 启动，浏览器打开 `http://127.0.0.1:5000`。Flask 一个文件（`src/web/app.py`），页面分三个文件：`src/web/templates/index.html`、`src/web/static/style.css`、`src/web/static/app.js`。页面设计见 `src/web/DESIGN.md`。
 
 ### 12.1 市场看板
 
-首页往下拉是市场看板：分界线降到底部，上半区露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 18 节）。数据由 `web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`web/static/board.js`；ECharts 5.5.1 下载在 `web/static/vendor/`，没网也能画），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
+首页往下拉是市场看板：分界线降到底部，上半区露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 18 节）。数据由 `src/web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`src/web/static/board.js`；ECharts 5.5.1 下载在 `src/web/static/vendor/`，没网也能画），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
 
 ### 12.2 接口
 
@@ -680,13 +686,13 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 | `GET /api/board` | 市场看板 7 张图的数据，最近一次算好的结果 | 读 5 个视图和 `dim_game_tag`、`dim_game`、`fact_price_summary` |
 | `GET /api/search?q=` | 按名字或 appid 找游戏，最多 10 个：先列数仓里有的（评测多的排前），带 `steam=1` 时再补 Steam 商店搜索（`/api/storesearch`，中英文名都行）搜到、数仓里没有的。问 Steam 要 1~3 秒，网页先不带它出候选，再带上补全 | 读 `dim_game`、`fact_sales`；问 Steam |
 | `GET /api/game/<appid>` | 这款游戏今天的 `query` 样本（不是今天的返回 404，前端转去现场查询）：商店、价格、在线、评测数据和估算。价格和在线只取到截止日 | 读维度、中心、汇总和明细表；模型输入从 SQLite 的 `cleaned_samples` 读 |
-| `POST /api/query/<appid>` | 没有今天的 `query` 样本的游戏：后台依次跑 `python -m query`（清掉这款旧的 `query` 数据、并行采集、只清洗这一款）和 `python -m warehouse --appid`（只装这一款） | 写 SQLite、MySQL |
+| `POST /api/query/<appid>` | 没有今天的 `query` 样本的游戏：后台依次跑 `python -m model.query`（清掉这款旧的 `query` 数据、并行采集、只清洗这一款）和 `python -m etl.warehouse --appid`（只装这一款） | 写 SQLite、MySQL |
 | `GET /api/query/<appid>` | 上面那个任务走到第几步、成功还是失败 | — |
 | `POST /api/feedback` | 实测反馈，状态"待核实"。评价必填；填了销量就必须填来源。前端传样本编号，后端从它查出 appid、截止日和估算值 | 写 `fact_feedback` |
 | `GET /api/recent` | 最近查过的 5 款（`query` 样本，新的在前），首页上半区列出来，点了直接打开 | 读 `fact_sales`、`dim_game`、`fact_estimate` |
 | `GET`、`POST`、`DELETE /api/admin` | 管理员登录状态、登录、退出。只有一个管理员，密码在 `.env` 的 `ADMIN_PASSWORD`，登录状态记在 Flask 签了名的 cookie 里 | — |
 | `GET /api/admin/feedback` | 反馈列表，待核实的在前，最多 50 条（要登录） | 读 `fact_feedback`、`dim_game` |
-| `POST /api/admin/feedback/<id>` | 采纳或驳回一条待核实的反馈（要登录），规则见 10.4，代码在 `web/review.py`。写进真值后看板在后台重算 | 写 `fact_feedback`、`fact_sales`、`etl_log`；回流写 SQLite 的 `raw_truth_manual` 和 `data/source/sales_truth_manual.csv` |
+| `POST /api/admin/feedback/<id>` | 采纳或驳回一条待核实的反馈（要登录），规则见 10.4，代码在 `src/web/review.py`。写进真值后看板在后台重算 | 写 `fact_feedback`、`fact_sales`、`etl_log`；回流写 SQLite 的 `raw_truth_manual` 和 `data/source/sales_truth_manual.csv` |
 
 ### 12.3 估算和单款查询
 
@@ -698,8 +704,8 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
   | 步骤 | 用时 | 说明 |
   | --- | --- | --- |
   | 采集这一款 | 约 7 秒 | 联网。5 路同时采：商店信息→评测抽样、标签名单、ITAD 编号→价格历史、月度在线、评测数；限速按网站算，所有线程一起排队。碰上断网重试会慢到 20 秒左右 |
-  | `python -m pipeline --appid` | 不到 1 秒 | 只重算这一款：各 cleaned 表只删这一款的行再写，跳过销量真值。各款的清洗互不依赖，结果和全量重建后这一款的行一样（拿真实库对过 5 款，6 张 cleaned 表逐行无差异） |
-  | `python -m warehouse --appid` | 约 1 秒 | 只装这一款：9 张表共约 1800 行 |
+  | `python -m etl.pipeline --appid` | 不到 1 秒 | 只重算这一款：各 cleaned 表只删这一款的行再写，跳过销量真值。各款的清洗互不依赖，结果和全量重建后这一款的行一样（拿真实库对过 5 款，6 张 cleaned 表逐行无差异） |
+  | `python -m etl.warehouse --appid` | 约 1 秒 | 只装这一款：9 张表共约 1800 行 |
 
   改之前采集一路一路串着跑约 19–28 秒，清洗全量重建约 40 秒，装载全量约 3 分 16 秒，整趟约 4.5 分钟。清洗改成单款以后每步只有几十毫秒，不再并行。
 ### 12.4 审核

@@ -1,0 +1,13 @@
+# 代码在 src/ 下。装一次（pip install -e .），之后在任何目录都能 python -m etl.crawler 这样跑，
+# 改代码不用重装。依赖仍写在 requirements.txt。
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "steamsales-warehouse"
+version = "1.1.0"
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+where = ["src"]

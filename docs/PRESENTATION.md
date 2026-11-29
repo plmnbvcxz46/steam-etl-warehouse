@@ -4,7 +4,7 @@
 
 设计细节见 [DEVELOPMENT.md](DEVELOPMENT.md)（预测在第 2–8 节，分析在第 9–12 节），决策过程见 [devlog.md](devlog.md)，公式推导见 [archive/DERIVATIONS.md](archive/DERIVATIONS.md)。
 
-结构图用 Mermaid 直接写在文中，GitHub 和 PyCharm 的 Markdown 预览都能显示（PyCharm 要在 Markdown 设置里打开 Mermaid）；做 PPT 时导出成图片。预测部分的图在 `figures/`，FineBI 的数据图是看板截图，放在 `docs/img/`。
+结构图用 Mermaid 直接写在文中，GitHub 和 PyCharm 的 Markdown 预览都能显示（PyCharm 要在 Markdown 设置里打开 Mermaid）；做 PPT 时导出成图片。预测部分的图在 `docs/figures/`，FineBI 的数据图是看板截图，放在 `docs/img/`。
 
 > 图表数据状态：第 3 节和 5.1 节的两张图读样本表的训练行，第 3 节和 5.1 节的数字已按样本表重算；第 9 到 13 节的图读五折交叉验证和留一法的结果表。各图的文件和生成命令见文末“图表清单”。
 
@@ -54,7 +54,7 @@ flowchart LR
 ## 3. k 存在吗
 
 - **要回答的问题**：评测数和玩家数是不是大致成正比？
-- **图**：评测数与真实玩家数散点图，`figures/model/reviews_vs_players.png`，由 `python -m viz.reviews_vs_players` 生成。
+- **图**：评测数与真实玩家数散点图，`docs/figures/model/reviews_vs_players.png`，由 `python -m model.viz.reviews_vs_players` 生成。
 
 **怎么读坐标**
 
@@ -118,7 +118,7 @@ flowchart LR
 
 ### 5.1 评测数太少
 
-- **图**：按评测数分档的 k 波动图，`figures/model/k_by_reviews.png`，由 `python -m viz.k_by_reviews` 生成。
+- **图**：按评测数分档的 k 波动图，`docs/figures/model/k_by_reviews.png`，由 `python -m model.viz.k_by_reviews` 生成。
 
 **怎么读图**
 
@@ -239,7 +239,7 @@ flowchart LR
 - 不用爬，原件直接放在 `data/source/`，是仓库里唯一入 git 的数据文件：它不会变，也找不到第二份。
 - 原件不是 UTF-8，游戏名里的特殊符号已乱码；手工转成了 UTF-8，数字和编号没动，乱码的名字没修。游戏名后来改从商店取。
 
-**怎么进的 raw 表**（`crawler/sources/ars.py`）
+**怎么进的 raw 表**（`src/etl/crawler/sources/ars.py`）
 
 - 先核对表头，不是那三列就直接报错：表头都不对，说明换了文件。
 - 玩家数 `" 50,191,347 "` 去掉空格和千分位逗号，转成整数。转不了的跳过并记日志，实际一行都没有。
@@ -260,7 +260,7 @@ flowchart LR
 
 **在项目里的两个角色**
 
-- 游戏名单：后面所有采集器爬哪些游戏都由它决定（`crawler/appids.py` 的 `pick_appids`）。先按编号排好，再用固定种子 42 打乱，取前 N 款。打乱是为了小批量试跑时拿到各类游戏的混合，而不是编号最小的一批老游戏；种子固定是为了每次顺序一样，从 100 款扩到 1000 款时，已爬的 100 款还在里面，不浪费。
+- 游戏名单：后面所有采集器爬哪些游戏都由它决定（`src/etl/crawler/appids.py` 的 `pick_appids`）。先按编号排好，再用固定种子 42 打乱，取前 N 款。打乱是为了小批量试跑时拿到各类游戏的混合，而不是编号最小的一批老游戏；种子固定是为了每次顺序一样，从 100 款扩到 1000 款时，已爬的 100 款还在里面，不浪费。
 - 训练真值：k = 玩家数 ÷ 评测数。
 
 **可能被追问**
@@ -283,7 +283,7 @@ flowchart LR
 | `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/` | `ids`：这一批 200 款的 appid；`context`：语言 `english`、地区 `US`（价格才是美元）；`data_request`：`include_release`（上架时间）、`include_all_purchase_options`（全部购买项）、`include_tag_count: 20`（前 20 个标签） | 每款的 `success`（1 查到、15 商店里没有）、`name`、`type`、`is_free`、`is_early_access`、`release.steam_release_date`、`release.original_steam_release_date`、`purchase_options`（价格）、`tags`（编号和权重） |
 | `https://api.steampowered.com/IStoreService/GetTagList/v1/`     | `language: english`                                                                                                                                                                                                      | 全部标签的 `tagid` 和 `name`                                                                                                                                                                                   |
 
-**进了哪几张 raw 表**（`crawler/sources/store_items.py`）
+**进了哪几张 raw 表**（`src/etl/crawler/sources/store_items.py`）
 
 - `raw_store_items`，一款一行，12434 行；另有 841 款商店里查不到（已下架），采集日志记为“未收录”。
 
@@ -320,7 +320,7 @@ flowchart LR
 
 这两张表都没有 `fetched_at`。
 
-**怎么清洗成 `cleaned_games`**（`pipeline/games.py`，12434 款到 12319 款）
+**怎么清洗成 `cleaned_games`**（`src/etl/pipeline/games.py`，12434 款到 12319 款）
 
 1. 只留游戏：去掉类型代码不是 0 的 44 款，每款记日志。
 2. 定上架日：商店上架时刻、最早上架时刻、抽到的最早评测，三者取最早。抢先体验转正式版时商店会把上架日改成后来的日期，只用商店日期的话，截止日时还在抢先体验的 449 款会被当成“截止日后才上架”误删。时间戳按美国太平洋时间转成日期：Steam 的上架时刻多是美国西海岸的白天，按 UTC 转，1221 款里有 173 款会晚一天。三个都没有的 71 款不写入，记日志。
@@ -373,7 +373,7 @@ flowchart LR
 
 取回的字段：`query_summary.total_reviews`（评测数）、`query_summary.total_positive`（好评数）。已下架的游戏返回 `{"response": {}}`。
 
-**进了哪张 raw 表**（`crawler/sources/review_counts.py`）
+**进了哪张 raw 表**（`src/etl/crawler/sources/review_counts.py`）
 
 - `raw_review_counts`，一次请求一行，12446 款 × 15 = 186690 行。
 
@@ -389,7 +389,7 @@ flowchart LR
 
 - 例：Stardew Valley 截至 2018-07-01，全部 86526 条（好评 84813），其中在 Steam 里买的 72989 条，英语 50290 条，简体中文 12360 条。
 
-**怎么清洗成 `cleaned_review_counts`**（`pipeline/review_counts.py`，12446 款到 11768 款）
+**怎么清洗成 `cleaned_review_counts`**（`src/etl/pipeline/review_counts.py`，12446 款到 11768 款）
 
 1. 一款游戏的 15 行合成一行：`total_reviews`、`positive_reviews`、`steam_purchase_reviews`，加 13 种语言各一列。
 2. 只存条数不存占比：占比是“谁除以谁”的选择，留到建样本表时算。
@@ -457,7 +457,7 @@ flowchart LR
 - `reviews` 列表里每条评测的 `recommendationid`（评测编号）、`timestamp_created`（写评测的时刻）、`author.playtime_at_review`（写评测时的游玩分钟数，有的评测整个缺这个字段）、`author.playtime_forever`（到今天的总游玩分钟数）。
 - 这一段一条评测都没有时，返回里干脆没有 `reviews`；已下架的游戏返回 `{"response": {}}`。
 
-**进了哪两张 raw 表**（`crawler/sources/reviews.py`）
+**进了哪两张 raw 表**（`src/etl/crawler/sources/reviews.py`）
 
 - `raw_review_windows`，一段一行，12446 款 × 5 = 62230 行。总数要单独存一张表：抽到的条数最多 100，看不出这一段一共有多少条，算权重时要用。
 
@@ -570,7 +570,7 @@ $$
 | 换编号 | `POST https://api.isthereanydeal.com/lookup/id/shop/61/v1`（61 是 ITAD 给 Steam 的商店编号） | `key`：密钥；请求体：这一批 200 款写成 `app/<appid>` 的列表                                                                          | `{"app/730": "ITAD 编号"}`，没收录的是 `null`                                                                                                                                         |
 | 查历史 | `GET https://api.isthereanydeal.com/games/history/v2`                                        | `key`；`id`：ITAD 编号；`country: US`（美元）；`shops: 61`（只要 Steam）；`since: 2000-01-01T00:00:00Z`（不给的话只返回最近 3 个月） | 每次调价一条：`timestamp`（调价时刻）、`shop.id`（商店）、`deal.price.amount`（实付价）、`deal.price.currency`（币种）、`deal.regular.amount`（当时的原价）、`deal.cut`（折扣百分比） |
 
-**进了哪两张 raw 表**（`crawler/sources/itad.py`）
+**进了哪两张 raw 表**（`src/etl/crawler/sources/itad.py`）
 
 - `raw_itad_ids`，一款一行，13275 行。没收录的也写一行、编号留空，这样“查过但没有”和“还没查”分得开。
 
@@ -595,7 +595,7 @@ $$
 - ITAD 给的时刻是欧洲中部时间，冬夏令时差还不一样（+01:00 / +02:00），入库统一换成 UTC，不然排序和跟截止日比较都会出错。
 - 主键带上原价和实付价，是因为有的游戏 ITAD 同时跟踪两个 Steam 购买项，同一时刻会有两条原价不同的记录，接口又不说是哪个购买项。raw 层两条都留。
 
-**怎么清洗成 `cleaned_prices`**（`pipeline/prices.py`，行数不变，1138899 段）
+**怎么清洗成 `cleaned_prices`**（`src/etl/pipeline/prices.py`，行数不变，1138899 段）
 
 - 把“调价点”变成“时间段”：每个调价点开一段，到这款游戏的下一个调价时刻结束；最后一段到采集时刻结束。有了结束时刻，查“截止日那天卖多少钱”只要找截止日落在哪一段，不用再去找下一行。
 - 结束时刻是“下一个不同的时刻”，不是“下一行”：同一时刻有两条记录时，按下一行算会让其中一条只持续 0 秒。
@@ -905,7 +905,7 @@ ITAD 有时漏记“恢复原价”，本来两周的折扣在数据里一直打
 ## 9. 信号 A：怎么从样本学出 k
 
 - **要回答的问题**：样本表有了，怎么让电脑从一万款游戏里学出“什么样的游戏 k 大、什么样的 k 小”？怎么证明它真学到了东西？
-- **图**：三种方法对比 `figures/model/method_comparison.png`（先运行 `python -m analysis.signal_a`，再运行 `python -m viz.method_comparison`）；参数比较 `figures/model/tree_params.png`（先运行 `python -m analysis.tree_params`，再运行 `python -m viz.tree_params`）。
+- **图**：三种方法对比 `docs/figures/model/method_comparison.png`（先运行 `python -m model.analysis.signal_a`，再运行 `python -m model.viz.method_comparison`）；参数比较 `docs/figures/model/tree_params.png`（先运行 `python -m model.analysis.tree_params`，再运行 `python -m model.viz.tree_params`）。
 
 9.1 到 9.3 讲怎么做，9.4 讲结果。
 
@@ -1015,7 +1015,7 @@ $$
 
 ### 9.4 结果
 
-**三种方法对比**：`figures/model/method_comparison.png`，评测 10 条以上的 9623 款，三种方法用同一套五折。
+**三种方法对比**：`docs/figures/model/method_comparison.png`，评测 10 条以上的 9623 款，三种方法用同一套五折。
 
 | 方法 | 用了多少列特征 | 均方根误差 | ±30% 命中率 |
 | --- | --- | --- | --- |
@@ -1028,7 +1028,7 @@ $$
 - **每一步的收益**：看特征但只会简单相加（线性回归），命中率从 26.1% 升到 36.3%；再学会条件组合（树模型），升到 46.2%。两步各约 10 个百分点。
 - **尾巴还在**：树模型两侧的尾巴最低，但没有消失，仍有游戏被估错 3 倍以上。
 
-**参数比较**：`figures/model/tree_params.png`。
+**参数比较**：`docs/figures/model/tree_params.png`。
 
 - **上排三张**：横轴是树的数量，纵轴是均方根误差，每条线是一种参数取值。圆圈是默认参数的点（31 片叶子、100 棵、每片叶子至少 20 款，误差 0.704），灰带是它上下 0.005 的范围，星号是最后选定的点。
 - **上排读出什么**：只有学习率 0.05 的最低点刚好落到灰带下沿外面（比默认低 0.0051），其余都在灰带里，换参数带来的差别大约 0.005。
@@ -1048,7 +1048,7 @@ $$
 ## 10. 模型靠什么估 k：特征重要性
 
 - **要回答的问题**：模型学会了估 k，它主要靠哪些信息？第 6 节问的“k 受什么影响”，答案是什么？每组特征放进来都有用吗？
-- **图**：`figures/model/feature_importance.png`，先运行 `python -m analysis.feature_importance`，再运行 `python -m viz.feature_importance`。
+- **图**：`docs/figures/model/feature_importance.png`，先运行 `python -m model.analysis.feature_importance`，再运行 `python -m model.viz.feature_importance`。
 
 ### 10.1 怎么量“重要”：把一组信息涂乱
 
@@ -1089,7 +1089,7 @@ $$
 ## 11. 信号 B：从在线人数估玩家数
 
 - **要回答的问题**：除了“评测数 × k”，还有没有另一条路估玩家数？它单独用有多准？
-- **图**：拟合图 `figures/model/signal_b_fit.png`（`python -m viz.signal_b_fit`）；A、B 对比 `figures/model/signal_b_comparison.png`（先运行 `python -m analysis.signal_a`、`python -m analysis.signal_b`，再运行 `python -m viz.signal_b_comparison`）。11.4 的规则是用早期探索版本的数据（约 2000 款）试出来的。
+- **图**：拟合图 `docs/figures/model/signal_b_fit.png`（`python -m model.viz.signal_b_fit`）；A、B 对比 `docs/figures/model/signal_b_comparison.png`（先运行 `python -m model.analysis.signal_a`、`python -m model.analysis.signal_b`，再运行 `python -m model.viz.signal_b_comparison`）。11.4 的规则是用早期探索版本的数据（约 2000 款）试出来的。
 
 ### 11.1 思路：总小时 ÷ 人均小时
 
@@ -1098,7 +1098,7 @@ $$
 - **总小时 $H$**：每个月的平均在线人数 × 这个月的小时数，就是这个月大家一共玩了多少小时；从有记录起每个月加起来。
 - **人均小时 $h$**：评测者写评测时玩了多久，取中位数（第 7.5 节抽样评测里已经有）。写完评测的人往往还会接着玩，所以不能直接用，要用训练集拟合一条直线换算：$\ln h = a + b \cdot \ln t_{\text{med}}$（一元线性回归，按最小二乘拟合）。全部 3722 款拟合出 $a \approx 0.23$、$b \approx 0.86$：评测者玩 1 小时的游戏，人均约 1.3 小时；10 小时的约 9 小时；100 小时的约 66 小时。越耐玩的游戏，坚持到写评测的人比普通玩家多玩得越多。
 - 训练时的 $h$ 是用答案算的（$H$ ÷ 真实玩家数），只用来求 $a$、$b$；估一款游戏时 $h$ 只由 $t_{\text{med}}$ 推出来，用不到答案。
-- **拟合图**：`figures/model/signal_b_fit.png`，一款游戏一个点，两条轴都是对数刻度、范围和比例相同。橙线是拟合的直线，灰色虚线是 $h = t$（直接拿评测者时长当人均时长）。橙线比虚线平：短游戏两条线差不多，越往右上橙线越低于虚线。
+- **拟合图**：`docs/figures/model/signal_b_fit.png`，一款游戏一个点，两条轴都是对数刻度、范围和比例相同。橙线是拟合的直线，灰色虚线是 $h = t$（直接拿评测者时长当人均时长）。橙线比虚线平：短游戏两条线差不多，越往右上橙线越低于虚线。
 - **玩家数 = $H \div h$**。
 - 小算例：上架后两个月平均在线 100 人、50 人，各 30 天：$H = 100 \times 720 + 50 \times 720 = 108000$ 小时；人均 10 小时，就估成约 1.08 万人。
 
@@ -1152,7 +1152,7 @@ $$
 | 信号 A（树模型）   | 0.602      | 53.1%       |
 | 信号 B（在线人数） | 0.578      | 49.4%       |
 
-**对比图**：`figures/model/signal_b_comparison.png`，版式和第 9 节的三种方法对比相同。
+**对比图**：`docs/figures/model/signal_b_comparison.png`，版式和第 9 节的三种方法对比相同。
 
 - **两条路差不多准**：B 的误差比 A 略小，命中率略低。
 - **分布图看错法**：A 的左尾巴更长（0.1 到 0.3 一段绿线一直在蓝线上面），偶尔严重低估，误差被这些大错拉高；B 的峰更宽、略偏 1 的左边，很多差一点没进命中带，命中率因此略低。
@@ -1166,7 +1166,7 @@ $$
 ## 12. 融合：两路合成一个估计
 
 - **要回答的问题**：两路怎么合起来？合起来多准？算不了 B 的游戏怎么办？
-- **图**：对比图 `figures/model/fusion_comparison_all.png`、`figures/model/fusion_comparison_with_b.png`（`python -m viz.fusion_comparison`）；按评测数分档 `figures/model/fusion_by_reviews_with_b.png`、`figures/model/fusion_by_reviews_all.png`（`python -m viz.fusion_by_reviews`）。两个画图命令都要先运行 `python -m analysis.signal_a`、`python -m analysis.signal_b`、`python -m analysis.fusion`。
+- **图**：对比图 `docs/figures/model/fusion_comparison_all.png`、`docs/figures/model/fusion_comparison_with_b.png`（`python -m model.viz.fusion_comparison`）；按评测数分档 `docs/figures/model/fusion_by_reviews_with_b.png`、`docs/figures/model/fusion_by_reviews_all.png`（`python -m model.viz.fusion_by_reviews`）。两个画图命令都要先运行 `python -m model.analysis.signal_a`、`python -m model.analysis.signal_b`、`python -m model.analysis.fusion`。
 
 ### 12.1 思路：谁平时准，多听谁的
 
@@ -1219,12 +1219,12 @@ $$
 ## 13. 校准：拿近年的真值再对一遍
 
 - **要回答的问题**：模型是在 2018 年的游戏上学的，用到近年的游戏上还准吗？不准的话怎么对正？对正之后有多准？
-- **图**：对比图 `figures/model/calibration_comparison_all.png`、`figures/model/calibration_comparison_with_b.png`（`python -m viz.calibration_comparison`）；倍数随年龄的变化 `figures/model/calibration_age.png`（`python -m viz.calibration_age`）。都要先运行 `python -m analysis.calibration`。
+- **图**：对比图 `docs/figures/model/calibration_comparison_all.png`、`docs/figures/model/calibration_comparison_with_b.png`（`python -m model.viz.calibration_comparison`）；倍数随年龄的变化 `docs/figures/model/calibration_age.png`（`python -m model.viz.calibration_age`）。都要先运行 `python -m model.analysis.calibration`。
 
 ### 13.1 校准集：近年公布了真实销量的游戏
 
 - **来源**：Gamalytic 博客里一张公开销量对照表，118 条，每条是开发者或媒体某一天公布的销量，带出处链接，日期从 2014 年到 2023 年，多数在 2021 年以后。直接采原网页，存进 `raw_truth_gamalytic`。
-- **以后怎么加**：零散来源（帖子、采访、新闻稿）人工读原话核对后，填进 `data/source/sales_truth_manual.csv`，一行一个数字，出处和原话必填。加完依次跑 `python -m crawler`、`python -m pipeline`，只会采新出现的游戏。
+- **以后怎么加**：零散来源（帖子、采访、新闻稿）人工读原话核对后，填进 `data/source/sales_truth_manual.csv`，一行一个数字，出处和原话必填。加完依次跑 `python -m etl.crawler`、`python -m etl.pipeline`，只会采新出现的游戏。
 - **每款游戏有自己的截止日**：销量是哪天公布的，评测数就数到哪天，两个数才对得上。所以采集名单的每一项是“游戏 + 截止日”：训练集的游戏都配 2018-07-01，校准集的游戏各配各的公布日期。
 - **做成样本**：特征的算法和训练集完全一样，走的是同一段代码，只是截止日不同。评测至少 10 条、每款留最晚的一条，得到 116 款，其中 78 款有在线人数、能算信号 B。
 - **不让模型提前看答案**：116 款里有 31 款也在训练集里。训练给校准集出估计的那棵树时，不读这 31 款，训练集剩 9592 款。
@@ -1254,7 +1254,7 @@ $$
 | 2 到 5 年 | 4.59 | 4.18 | 3.94 |
 | 5 年以上 | 5.23 | 4.91 | 4.06 |
 
-  画成图就是 `figures/model/calibration_age.png`：橙线（训练集的真值）一路往上，灰线（树模型原样）跟着它走，黑线（校准集的真值）基本是平的，校准后的绿线回到了黑线附近。树照旧规律把老游戏估高、刚上架的估低。打个比方：老师傅按老经验估价，“房子越老越值钱”，这条经验过时了；没法让他重新学艺，但可以在他报价之后加一道修正，“房龄每大一截就往下调一点”。树看不到近年的真值，整个流程里只有校准见过，所以纠正只能放在这里。
+  画成图就是 `docs/figures/model/calibration_age.png`：橙线（训练集的真值）一路往上，灰线（树模型原样）跟着它走，黑线（校准集的真值）基本是平的，校准后的绿线回到了黑线附近。树照旧规律把老游戏估高、刚上架的估低。打个比方：老师傅按老经验估价，“房子越老越值钱”，这条经验过时了；没法让他重新学艺，但可以在他报价之后加一道修正，“房龄每大一截就往下调一点”。树看不到近年的真值，整个流程里只有校准见过，所以纠正只能放在这里。
 - **$\beta$ 说明了什么**：没有年龄项时 $\beta$ 只有 0.48，一条直线纠正不了年龄上的偏差，只能把树的估计整体压扁一半。加上年龄项后 $\beta$ 回到 0.93：把年龄这一处纠正掉，树的其余判断基本可以原样相信。
 - **年龄的下限取 30 天**：上架 1 天和 30 天取对数后差得很远，而刚上架几天的游戏只有几款，不设下限的话系数会被它们带着走。
 - **信号 B：只整体平移**。B 在近年游戏上平均只高估约 10%，减掉这个平均偏差就行。
@@ -1373,12 +1373,12 @@ $$
 
 ### 15.1 冻结：把学好的东西装进一个文件
 
-冻结存的不是代码，是代码算出来的结果：树模型、标签清单、A 的三个校准系数、B 的 $a$、$b$ 和平移量、5 档占比、区间倍数。`python -m analysis.calibration` 跑完顺手存进 `data/models/frozen.joblib`。
+冻结存的不是代码，是代码算出来的结果：树模型、标签清单、A 的三个校准系数、B 的 $a$、$b$ 和平移量、5 档占比、区间倍数。`python -m model.analysis.calibration` 跑完顺手存进 `data/models/frozen.joblib`。
 
 - **为什么冻结**：以后补了真值重跑清洗，训练数据就变了；不冻结的话同一款今天查和下周查结果不同，说不清是哪一版模型。冻结后文件不换，结果就不变。
 - **为什么放在校准里**：要存的全在这里算好；树和校准系数出自同一次运行，系数是对着这棵树定的，两者配套。
 
-### 15.2 单款查询：python -m query <appid>
+### 15.2 单款查询：python -m model.query <appid>
 
 1. 在 `raw_query_targets` 记一行（这款, 今天）；
 2. 现场采这一款，调总采集用的同一批函数；
@@ -1469,7 +1469,7 @@ flowchart TB
 
 ## 17. MySQL
 
-讲数仓在 MySQL 里怎么落：建表、装载、给 FineBI 用的视图和数据集。建表和装载的规则见 [DEVELOPMENT.md](DEVELOPMENT.md) 第 9 节，`python -m warehouse` 一条命令跑完。
+讲数仓在 MySQL 里怎么落：建表、装载、给 FineBI 用的视图和数据集。建表和装载的规则见 [DEVELOPMENT.md](DEVELOPMENT.md) 第 9 节，`python -m etl.warehouse` 一条命令跑完。
 
 给 FineBI 的数据分两种：5 个写成 SQL 视图，3 个在 FineBI 里用自助数据集建。价格档、标签、上架月份这三张图只是连一两张表再分组，FineBI 自己就能做；其余五个要用窗口函数、对 170 万行的 `fact_review` 求中位数，或者分好几步算，放在 SQL 里。下面各节和第 18 节的数都是在 MySQL 里跑出来的。
 
@@ -1765,7 +1765,7 @@ FineBI 里的偏好倍数是 `SUM(lang_sales) / SUM(sales) / AVG(market_share)`�
 
 FineBI 读 MySQL 里的视图和 FineBI 自助数据集，画销量和各个维度的关系、分布。一共 7 张图：4.1 讲市场全貌，其余每张回答开发者要做的一个决定。
 
-网页首页往下拉，也是这 7 张图，口径相同：`web/board.py` 用 pandas 读同样的视图算好，ECharts 画，鼠标移上去显示款数、中位数、玩家总数。网页启动时算一次，之后每次现场查询装进 MySQL 就在后台重算（约 1 分钟），所以新查的游戏会出现在网页看板里。下面的数和截图是 FineBI 看板的；网页看板的数会随着查询写进来的预测值略有变化。
+网页首页往下拉，也是这 7 张图，口径相同：`src/web/board.py` 用 pandas 读同样的视图算好，ECharts 画，鼠标移上去显示款数、中位数、玩家总数。网页启动时算一次，之后每次现场查询装进 MySQL 就在后台重算（约 1 分钟），所以新查的游戏会出现在网页看板里。下面的数和截图是 FineBI 看板的；网页看板的数会随着查询写进来的预测值略有变化。
 
 | 图 | 问的是 | 图形 |
 |---|---|---|
@@ -1781,7 +1781,7 @@ FineBI 读 MySQL 里的视图和 FineBI 自助数据集，画销量和各个维�
 
 ### 18.1 销量分档
 
-![销量分档](../figures/finebi/finebi-1-sales-tier.png)
+![销量分档](figures/finebi/finebi-1-sales-tier.png)
 
 百分比堆积条形图，读视图 `v_market`（17.1）。两根条都是 100%，从左到右是六个档，颜色由浅到深：
 
@@ -1804,7 +1804,7 @@ FineBI 读 MySQL 里的视图和 FineBI 自助数据集，画销量和各个维�
 
 ### 18.2 价格档
 
-![价格档](../figures/finebi/finebi-2-price.png)
+![价格档](figures/finebi/finebi-2-price.png)
 
 气泡图，读数据集 `价格`（17.2）。一个泡是一个价格档：横轴是每款销量的中位数，代表一款游戏的竞争力，用对数刻度；纵轴是这一档所有游戏的玩家加起来，代表市场；泡的大小是游戏数，鼠标移上去显示款数。免费单独用灰色，其余是蓝色。免费和 $20–40 两个泡挨得近，标签一个放上、一个放下。
 
@@ -1833,7 +1833,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.3 标签
 
-![标签](../figures/finebi/finebi-3-tag.png)
+![标签](figures/finebi/finebi-3-tag.png)
 
 矩形树图，读数据集 `标签`（17.3）。一个格子是一个标签，每款游戏取前 5 个标签。格子的面积是玩家数，一款游戏的玩家平分给它的几个标签，所有格子拼起来就是整个市场；颜色是每款销量的中位数，按 3000、5500、1 万、3 万、10 万分六段，越深单款越能卖（5500 约是整个市场的中位数）；鼠标移上去显示款数。399 个标签全部画出，FineBI 里可以加"前 N 个"过滤只看大标签，但截掉的部分不会并成"其他"，格子就拼不满市场了。
 
@@ -1864,7 +1864,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.4 打折
 
-![打折](../figures/finebi/finebi-4-discount.png)
+![打折](figures/finebi/finebi-4-discount.png)
 
 热力图，读视图 `v_discount`（17.4）。只看上架 2–6 年的付费游戏，在 FineBI 里过滤：太新的还没来得及打折。行是一年打几次折，列是打折时平均降价多少，格子的颜色是每款销量的中位数，越深越能卖；鼠标移上去显示款数。款数不到 30 的格子置灰，颜色不作数，一共 3 格。
 
@@ -1891,7 +1891,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.5 上架月份
 
-![上架月份](../figures/finebi/finebi-5-month.png)
+![上架月份](figures/finebi/finebi-5-month.png)
 
 上下两张柱状图，共用月份横轴，各用各的纵轴。
 
@@ -1926,7 +1926,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.6 游玩时长
 
-![游玩时长](../figures/finebi/finebi-6-playtime.png)
+![游玩时长](figures/finebi/finebi-6-playtime.png)
 
 折线图，读视图 `v_playtime`（17.7）。横轴是评测者写评测时已经玩了几小时，取这款游戏的中位数，分七档；每档一个点，高度是每款销量的中位数，从几千到上百万，纵轴用对数刻度；鼠标移上去显示款数和玩家合计。七档从短到长有先后，连成线看得出一路往上；柱子放在对数轴上长短不代表大小，所以不用柱状图。只看评测至少 20 条的游戏，视图里已经过滤：评测太少，时长的中位数靠不住。
 
@@ -1955,7 +1955,7 @@ $40–60 和 $60+ 各只有六七十款，中位数会受个别游戏影响。�
 
 ### 18.7 语言
 
-![语言](../figures/finebi/finebi-7-language.png)
+![语言](figures/finebi/finebi-7-language.png)
 
 热力图，读视图 `v_language`（17.8）。行是标签，列是语言，格子里是偏好倍数：这类游戏的玩家里这门语言占多少，除以这门语言在全市场占多少。1 是和平常一样；大于 1 偏蓝，这门语言的玩家偏爱这类游戏；小于 1 偏橙，不太玩。鼠标移上去显示款数和占比。
 
@@ -2096,7 +2096,7 @@ flowchart TB
 
 ### 19.5 清洗（T）
 
-`python -m pipeline --appid 413150`：6 个清洗脚本依次跑，每个都只读这一款的 raw 行，cleaned 表里删掉这一款的行再写。各款游戏的清洗互不依赖，所以结果和全量重建后这一款的行完全一样（拿真实库对过 5 款，6 张 cleaned 表逐行无差异）。
+`python -m etl.pipeline --appid 413150`：6 个清洗脚本依次跑，每个都只读这一款的 raw 行，cleaned 表里删掉这一款的行再写。各款游戏的清洗互不依赖，所以结果和全量重建后这一款的行完全一样（拿真实库对过 5 款，6 张 cleaned 表逐行无差异）。
 
 ```mermaid
 flowchart LR
@@ -2132,7 +2132,7 @@ flowchart LR
 
 ### 19.6 装载（L）
 
-`python -m warehouse --appid 413150`：从 SQLite 只读这一款，按外键顺序装进 MySQL，先维度、再中心、最后挂在下面的表。
+`python -m etl.warehouse --appid 413150`：从 SQLite 只读这一款，按外键顺序装进 MySQL，先维度、再中心、最后挂在下面的表。
 
 ```mermaid
 flowchart LR
@@ -2201,17 +2201,17 @@ flowchart LR
 
 | 图                    | 文件                             | 生成命令                           | 用在哪一节 | 状态 |
 | ----------------------- | ---------------------------------- | ------------------------------------ | ------------ | ------ |
-| 评测数与真实玩家数    | `figures/model/reviews_vs_players.png` | `python -m viz.reviews_vs_players` | 3、4       | 已画 |
-| 按评测数分档的 k 波动 | `figures/model/k_by_reviews.png`       | `python -m viz.k_by_reviews`       | 4、5.1     | 已画 |
-| 三种方法对比          | `figures/model/method_comparison.png`  | `python -m viz.method_comparison`  | 9.4        | 已画 |
-| 树模型参数比较        | `figures/model/tree_params.png`        | `python -m viz.tree_params`        | 9.4        | 已画 |
-| 特征重要性            | `figures/model/feature_importance.png` | `python -m viz.feature_importance` | 10          | 已画 |
-| 信号 B 拟合           | `figures/model/signal_b_fit.png`        | `python -m viz.signal_b_fit`        | 11.1       | 已画 |
-| 信号 A、B 对比        | `figures/model/signal_b_comparison.png` | `python -m viz.signal_b_comparison` | 11.5       | 已画 |
-| 融合对比（全部游戏）  | `figures/model/fusion_comparison_all.png` | `python -m viz.fusion_comparison` | 12.3 | 已画 |
-| 融合对比（有 B）      | `figures/model/fusion_comparison_with_b.png` | `python -m viz.fusion_comparison` | 12.3 | 已画 |
-| 按评测数分档的融合（有 B） | `figures/model/fusion_by_reviews_with_b.png` | `python -m viz.fusion_by_reviews` | 12.3 | 已画 |
-| 按评测数分档的融合（全部游戏） | `figures/model/fusion_by_reviews_all.png` | `python -m viz.fusion_by_reviews` | 12.3 | 已画 |
-| 校准对比（全部游戏） | `figures/model/calibration_comparison_all.png` | `python -m viz.calibration_comparison` | 13.5 | 已画 |
-| 校准对比（两路都有） | `figures/model/calibration_comparison_with_b.png` | `python -m viz.calibration_comparison` | 13.5 | 已画 |
-| 倍数随游戏年龄的变化 | `figures/model/calibration_age.png` | `python -m viz.calibration_age` | 13.3 | 已画 |
+| 评测数与真实玩家数    | `docs/figures/model/reviews_vs_players.png` | `python -m model.viz.reviews_vs_players` | 3、4       | 已画 |
+| 按评测数分档的 k 波动 | `docs/figures/model/k_by_reviews.png`       | `python -m model.viz.k_by_reviews`       | 4、5.1     | 已画 |
+| 三种方法对比          | `docs/figures/model/method_comparison.png`  | `python -m model.viz.method_comparison`  | 9.4        | 已画 |
+| 树模型参数比较        | `docs/figures/model/tree_params.png`        | `python -m model.viz.tree_params`        | 9.4        | 已画 |
+| 特征重要性            | `docs/figures/model/feature_importance.png` | `python -m model.viz.feature_importance` | 10          | 已画 |
+| 信号 B 拟合           | `docs/figures/model/signal_b_fit.png`        | `python -m model.viz.signal_b_fit`        | 11.1       | 已画 |
+| 信号 A、B 对比        | `docs/figures/model/signal_b_comparison.png` | `python -m model.viz.signal_b_comparison` | 11.5       | 已画 |
+| 融合对比（全部游戏）  | `docs/figures/model/fusion_comparison_all.png` | `python -m model.viz.fusion_comparison` | 12.3 | 已画 |
+| 融合对比（有 B）      | `docs/figures/model/fusion_comparison_with_b.png` | `python -m model.viz.fusion_comparison` | 12.3 | 已画 |
+| 按评测数分档的融合（有 B） | `docs/figures/model/fusion_by_reviews_with_b.png` | `python -m model.viz.fusion_by_reviews` | 12.3 | 已画 |
+| 按评测数分档的融合（全部游戏） | `docs/figures/model/fusion_by_reviews_all.png` | `python -m model.viz.fusion_by_reviews` | 12.3 | 已画 |
+| 校准对比（全部游戏） | `docs/figures/model/calibration_comparison_all.png` | `python -m model.viz.calibration_comparison` | 13.5 | 已画 |
+| 校准对比（两路都有） | `docs/figures/model/calibration_comparison_with_b.png` | `python -m model.viz.calibration_comparison` | 13.5 | 已画 |
+| 倍数随游戏年龄的变化 | `docs/figures/model/calibration_age.png` | `python -m model.viz.calibration_age` | 13.3 | 已画 |

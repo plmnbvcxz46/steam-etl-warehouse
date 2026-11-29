@@ -2,7 +2,7 @@
 
 用法（在仓库根目录）：.venv/bin/python -m slides.video.export_data <输出 json>
 
-数据库只读打开。能复用 viz/ 里的算法就直接导入，保证视频里的数和 figures/ 里的图一致。
+数据库只读打开。能复用 src/model/viz/ 里的算法就直接导入，保证视频里的数和 docs/figures/model/ 里的图一致。
 """
 
 import json
@@ -14,20 +14,20 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-from analysis.calibration import MIN_AGE_YEARS
-from analysis.evaluation import HIT_HIGH, HIT_LOW, N_FOLDS, load_train_samples, make_folds, score
-from analysis.fusion import REVIEW_BIN_STARTS
-from analysis.model_inputs import build_inputs, choose_tags
-from analysis.signal_a import TREE_PARAMS
-from analysis.signal_b import fit_line
+from model.analysis.calibration import MIN_AGE_YEARS
+from model.analysis.evaluation import HIT_HIGH, HIT_LOW, N_FOLDS, load_train_samples, make_folds, score
+from model.analysis.fusion import REVIEW_BIN_STARTS
+from model.analysis.model_inputs import build_inputs, choose_tags
+from model.analysis.signal_a import TREE_PARAMS
+from model.analysis.signal_b import fit_line
 from common.paths import DB_PATH, FROZEN_MODEL_PATH, PROJECT_ROOT
-from query.__main__ import confidence_label, estimate
-from viz.calibration_age import load_points as load_age_points
-from viz.feature_importance import load_fixed_multiplier, load_importance, mean
-from viz.fusion_by_reviews import scores_by_bin
-from viz.fusion_comparison import load_predictions
-from viz.k_by_reviews import summarize_bins
-from viz.reviews_vs_players import fit_fixed_multiplier, load_points
+from model.query.__main__ import confidence_label, estimate
+from model.viz.calibration_age import load_points as load_age_points
+from model.viz.feature_importance import load_fixed_multiplier, load_importance, mean
+from model.viz.fusion_by_reviews import scores_by_bin
+from model.viz.fusion_comparison import load_predictions
+from model.viz.k_by_reviews import summarize_bins
+from model.viz.reviews_vs_players import fit_fixed_multiplier, load_points
 
 
 def band_edges(points, summaries):
@@ -116,7 +116,7 @@ def first_tree():
 def staged_hit_rate(conn):
     """镜 10 的曲线：五折交叉验证里，树一棵棵加上去，估对比例怎么涨。返回曲线和模型的输入列数（镜 11 要用）。
 
-    和 analysis.signal_a 同样的样本、分折和参数，只是每加一棵树就记一次预测。
+    和 model.analysis.signal_a 同样的样本、分折和参数，只是每加一棵树就记一次预测。
     0 棵树时每款都估成训练集的平均 ln k，也就是固定 k。
     """
     samples = load_train_samples(conn)
@@ -169,7 +169,7 @@ TABLE_ROWS = 20
 def importance(conn):
     """镜 13–16：8 组特征打乱后的误差和估对比例（5 种分折平均），按误差从大到小排。
 
-    和 figures/model/feature_importance.png 读的是同一张表、同样取平均。"""
+    和 docs/figures/model/feature_importance.png 读的是同一张表、同样取平均。"""
     scores = load_importance(conn)
     groups = [{"key": key, "rmse": mean(v["rmse"]), "hit": mean(v["hit"])}
               for key, v in scores.items() if key != "baseline"]
@@ -232,7 +232,7 @@ FUSION_LINES = ["signal_a", "signal_b", "simple_mean", "binned_weighted"]
 def fusion(conn):
     """镜 17–22：信号 B 的例子和拟合、按评测数分档的四条线、两张总成绩。
 
-    分档成绩用 viz/fusion_by_reviews.py 的同一段计算，和 figures/model/fusion_by_reviews_with_b.png 一致。"""
+    分档成绩用 src/model/viz/fusion_by_reviews.py 的同一段计算，和 docs/figures/model/fusion_by_reviews_with_b.png 一致。"""
     samples = load_train_samples(conn)
     table = load_predictions(conn)
     table["total_reviews"] = samples.set_index("sample_id")["total_reviews"]
@@ -254,7 +254,7 @@ def fusion(conn):
     error_b = with_b["signal_b"] - with_b["true_ln_k"]
     corr = float(np.corrcoef(error_a, error_b)[0, 1])
 
-    # 每档 A 的占比：公式和 analysis.fusion 一样（1 ÷ σ² 归一）。
+    # 每档 A 的占比：公式和 model.analysis.fusion 一样（1 ÷ σ² 归一）。
     # 融合时每一折用其余四折各算一次，这里用全部有 B 的游戏算一次，只为画出大小，数差不多
     bins = np.digitize(with_b["total_reviews"], REVIEW_BIN_STARTS[1:])
     shares = []
