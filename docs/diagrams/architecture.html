@@ -118,11 +118,11 @@ function drawApp(x, y, w, h, c) {
   panel(x, y, w1, h, "FineBI 看板", c, "7 张图");
   chips(x + 12, y + 44, w1 - 24, ["销量分档", "价格档", "标签", "打折"], c);
   chips(x + 12, y + 80, (w1 - 24) * 3 / 4 - 2, ["上架月份", "游玩时长", "语言"], c);
-  panel(x + w1 + 12, y, w2, h, "网页 · 水上", c, "web/ · Flask");
+  panel(x + w1 + 12, y, w2, h, "网页 · 查询", c, "web/ · Flask");
   chips(x + w1 + 24, y + 44, w2 - 24, ["搜索", "最近查过", "现场查询"], c);
   chips(x + w1 + 24, y + 80, w2 - 24, ["估算", "历史", "模型", "销量", "反馈"], c);
   const x3 = x + w1 + w2 + 24;
-  panel(x3, y, w3, h, "网页 · 水下", c, "ECharts");
+  panel(x3, y, w3, h, "网页 · 看板与审核", c, "ECharts");
   chips(x3 + 12, y + 44, w3 - 24, ["市场看板 7 张图"], c);
   chips(x3 + 12, y + 80, w3 - 24, ["管理员登录", "反馈审核", "采纳回流"], c);
 }
