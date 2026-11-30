@@ -1,113 +1,242 @@
 // 代码镜（script.md 里标“代码”的镜）：左边是仓库里的真实代码，念到哪句，对应的行变朱红、其余行压淡；
 // 右边是这段代码的运行结果。代码在录制时从源文件读：按开头那行的文字找位置，源码改了重录就跟着变。
 //
-// blocks：每块从包含 from 的那一行起取 n 行（整行注释、空行和文档字符串不显示、也不算进 n），块与块之间空半行、行号栏画“⋯”；
+// pages：代码一页放不下时分几页，每页写自己的 file、blocks、marks，第二页起写 at：念到这个词时翻到这一页。
+//   只有一页的镜直接写 file、blocks、marks
+// blocks：每块从包含 from 的那一行起取 n 行，或取到包含 to 的那一行（整行注释、空行和文档字符串不显示、也不算进 n），块与块之间空半行、行号栏画“⋯”；
 //   块带 file 时从那个文件读（后面的块接着用它），块前面写上文件名。同一个文件里从上一块之后往下找，找不到再从头找
 // marks：念到 word 时，包含 text 的行变朱红；{ b, text } 只在第 b 块里找（同样的文字出现在几块里时用）
 // codeW：代码占多宽（右边要放截图时窄一些）
+// right：右边也放一个代码窗（写法和一页一样：file、blocks、marks，不分页），左边的代码窗相应收窄到 codeW；
+//   右边没有运行结果，这一镜不用写 RESULTS
 
 const CODE_SHOTS = {
+  // 第二章：代码尽量放全，一页放不下就分几页（pages），念到 at 时左边的代码窗翻到下一页
   "2-2": {
-    file: "src/etl/crawler/http.py",
-    blocks: [
-      { from: "TIMEOUT = 15", n: 3 },
-      { from: "my_slot = max(now, last_slot + min_interval)", n: 2 },
-      { from: "for attempt in range(MAX_RETRIES", n: 5 },
-      { from: "elif resp.status_code == 429", n: 7 },
-      { from: "if attempt == MAX_RETRIES", n: 4 },
-    ],
-    marks: [
-      { word: "单独限速", lines: ["my_slot = max(now, last_slot + min_interval)", "_next_slot[host] = my_slot", "_wait_for_turn(url, min_interval)"] },
-      { word: "十五秒", lines: ["TIMEOUT = 15", "timeout=TIMEOUT"] },
-      { word: "限流", lines: ["elif resp.status_code == 429", "status = resp.status_code"] },
-      { word: "加倍", lines: ["BACKOFF_BASE = 2", "delay = BACKOFF_BASE"] },
-      { word: "最多重试四次", lines: ["MAX_RETRIES = 4", "if attempt == MAX_RETRIES", "重试 {MAX_RETRIES} 次仍失败"] },
-      { word: "直接放弃", lines: [{ b: 3, text: "else:" }, { b: 3, text: "raise CrawlError(" }, "resp.status_code, f", { b: 3, text: ")" }] },
+    pages: [
+      {
+        file: "src/etl/crawler/http.py",
+        blocks: [
+          { from: "TIMEOUT = 15", n: 3 },
+          { from: "for attempt in range(MAX_RETRIES", to: 'status = "network"' },
+          { from: "elif resp.status_code == 429", to: "time.sleep(delay)" },
+        ],
+        marks: [
+          { word: "不稳定", lines: ['status = "timeout"', 'status = "network"', "elif resp.status_code == 429", "status = resp.status_code"] },
+          { word: "耗时较多", lines: ["TIMEOUT = 15", "timeout=TIMEOUT"] },
+          { word: "单路阻塞", lines: ["resp = _session.request("] },
+          { word: "依次用", lines: ["BACKOFF_BASE = 2", "delay = BACKOFF_BASE", "time.sleep(delay)"] },
+          { word: "最多重试四次", lines: ["MAX_RETRIES = 4", "if attempt == MAX_RETRIES", "重试 {MAX_RETRIES} 次仍失败"] },
+        ],
+      },
+      {
+        at: "多路并发采用",
+        file: "src/etl/crawler/http.py",
+        blocks: [
+          { from: "POOL_SIZE = 32", n: 1 },
+          { from: "_session = requests.Session()", n: 2 },
+          { from: "def _wait_for_turn(", to: "time.sleep(wait)" },
+          { file: "src/etl/crawler/sources/review_counts.py", from: "pool = ThreadPoolExecutor(max_workers=workers)", to: "save_result(conn, result)" },
+        ],
+        marks: [
+          { word: "线程池", lines: ["pool = ThreadPoolExecutor(max_workers=workers)", "for result in pool.map(fetch_job, jobs)"] },
+          { word: "请求池", lines: ["POOL_SIZE = 32", "_session = requests.Session()", "_session.mount("] },
+          { word: "间隔优化", lines: ["my_slot = max(now, last_slot + min_interval)", "_next_slot[host] = my_slot", "time.sleep(wait)"] },
+        ],
+      },
     ],
   },
   "2-5": {
-    file: "src/etl/crawler/crawl_log.py",
-    blocks: [
-      { from: "CREATE TABLE IF NOT EXISTS raw_crawl_log", n: 7 },
-      { from: 'PARSE_ERROR = "parse_error"', n: 2 },
-      { from: "def record(", n: 6 },
-      { from: "def done_keys(", n: 5 },
-      { file: "src/etl/crawler/sources/review_counts.py", from: 'return f"{appid}|{cutoff_date}|{query}"', n: 1 },
-      { file: "src/etl/crawler/sources/reviews.py", from: 'return f"{appid}|{cutoff_date}|{window}"', n: 1 },
-    ],
-    marks: [
-      { word: "记一行", lines: ["def record(", "INSERT OR REPLACE INTO raw_crawl_log"] },
-      { word: "数据源加请求键", lines: ["PRIMARY KEY (source, request_key)"] },
-      { word: "游戏编号", lines: ["request_key TEXT NOT NULL"] },
-      { word: "截止日和口径", lines: ['f"{appid}|{cutoff_date}|{query}"'] },
-      { word: "截止日和段号", lines: ['f"{appid}|{cutoff_date}|{window}"'] },
-      { word: "有结果", lines: ["DONE_STATUSES = (", "def done_keys(", "return {key for key"] },
-      { word: "下次重试", lines: ['PARSE_ERROR = "parse_error"'] },
+    pages: [
+      {
+        file: "src/etl/crawler/crawl_log.py",
+        blocks: [
+          { from: "CREATE TABLE IF NOT EXISTS raw_crawl_log", n: 7 },
+          { from: 'NOT_FOUND = "未收录"', n: 4 },
+          { from: "def record(", n: 6 },
+          { from: "def done_keys(", n: 5 },
+        ],
+        marks: [
+          { word: "一行数据", lines: ["def record(", "INSERT OR REPLACE INTO raw_crawl_log"] },
+          { word: "数据源加请求键", lines: ["PRIMARY KEY (source, request_key)"] },
+        ],
+      },
+      {
+        at: "请求键根据",
+        file: "src/etl/crawler/sources/itad.py",
+        blocks: [
+          { from: "crawl_log.record(conn, SOURCE_HISTORY, appid, 200 if rows", n: 1 },
+          { file: "src/etl/crawler/sources/steamcharts.py", from: "crawl_log.record(conn, SOURCE, appid, 200 if rows", n: 1 },
+          { file: "src/etl/crawler/sources/review_counts.py", from: "def make_request_key(", n: 2 },
+          { from: "done = crawl_log.done_keys(conn, SOURCE)", to: "if key not in done:" },
+          { file: "src/etl/crawler/sources/reviews.py", from: "def make_request_key(", n: 2 },
+        ],
+        marks: [
+          { word: "游戏编号", lines: ["crawl_log.record(conn, SOURCE"] },
+          { word: "截止日和口径", lines: ['f"{appid}|{cutoff_date}|{query}"', "key = make_request_key(appid, cutoff_date"] },
+          { word: "截止日和段号", lines: ['f"{appid}|{cutoff_date}|{window}"'] },
+          { word: "不冲突", lines: ['f"{appid}|{cutoff_date}|{query}"', 'f"{appid}|{cutoff_date}|{window}"'] },
+          { word: "不重复", lines: ["done = crawl_log.done_keys(conn, SOURCE)", "if key not in done:"] },
+        ],
+      },
     ],
   },
   "2-6": {
-    file: "src/etl/pipeline/games.py",
-    blocks: [
-      { from: "for game_id, name, app_type, release_ts", n: 12 },
-      { from: 'rewrite_table(conn, "cleaned_games"', n: 3 },
-      { file: "src/etl/pipeline/review_counts.py", from: "def merge_queries(", n: 4 },
-      { from: "row = merge_queries(game_id", n: 4 },
-    ],
-    marks: [
-      { word: "检查类型", lines: ["if app_type != APP_TYPE_GAME", "不是游戏（app_type", "not_game_count += 1"] },
-      { word: "最早的", lines: ["chosen_ts, source = pick_release("] },
-      { word: "一个都没有就不写入", lines: ["if chosen_ts is None", "没有上架时刻也没有评测", "no_release_count += 1"] },
-      { word: "十五个口径", lines: ["def merge_queries(", "if set(counts) != EXPECTED_QUERIES"] },
-      { word: "直接报错", lines: ["raise ValueError("] },
-      { word: "无从算起", lines: ['if row["total_reviews"] == 0', "zero_review_count += 1"] },
-      { word: "记日志", lines: ["不是游戏（app_type", "没有上架时刻也没有评测"] },
-      { word: "去掉多少", lines: ['"raw_store_items 共'] },
+    pages: [
+      {
+        file: "src/etl/pipeline/games.py",
+        blocks: [{ from: "for game_id, name, app_type, release_ts", to: '"tags": clean_tags(tag_names),' }],
+        marks: [
+          { word: "检查类型", lines: ["if app_type != APP_TYPE_GAME"] },
+          { word: "非游戏应用不写入", lines: ["不是游戏（app_type", "not_game_count += 1"] },
+        ],
+      },
+      {
+        at: "最早评测时间",
+        file: "src/etl/pipeline/games.py",
+        blocks: [
+          { from: "def pick_release(", to: "return min(candidates" },
+          { from: "chosen_ts, source = pick_release(", n: 5 },
+        ],
+        marks: [
+          { word: "最早评测时间", lines: ["candidates.append((first_review_ts"] },
+          { word: "抢先体验时间", lines: ["candidates.append((original_release_ts"] },
+          { word: "上架时间中最早", lines: ["candidates.append((release_ts", "return min(candidates"] },
+        ],
+      },
+      {
+        at: "评测统计合并",
+        file: "src/etl/pipeline/review_counts.py",
+        blocks: [
+          { from: "def merge_queries(", to: "return row" },
+          { from: "row = merge_queries(game_id", n: 5 },
+        ],
+        marks: [
+          { word: "评测统计合并", lines: ["def merge_queries(", '"total_reviews": total', 'row["reviews_" + language]', "row = merge_queries(game_id"] },
+        ],
+      },
+      {
+        at: "变价时刻",
+        file: "src/etl/pipeline/prices.py",
+        blocks: [{ from: "def make_segments(", to: "return segments" }],
+        marks: [
+          { word: "变价时刻", lines: ["times = sorted(", "end_of[time] = times[i + 1]"] },
+          { word: "时间段", lines: ['"started_at": changed_at', '"ended_at": ended_at', '"days": days_between'] },
+        ],
+      },
+      {
+        at: "每月玩家小时",
+        file: "src/etl/pipeline/charts.py",
+        blocks: [
+          { from: "def days_in_month(", to: "return calendar.monthrange" },
+          { from: "def to_cleaned_row(", to: '"player_hours": avg_players' },
+        ],
+        marks: [
+          { word: "每月玩家小时", lines: ["days = days_in_month(month)", '"player_hours": avg_players * days * HOURS_PER_DAY'] },
+        ],
+      },
+      {
+        at: "通过事务",
+        file: "src/etl/pipeline/scope.py",
+        blocks: [{ from: "def rewrite_table(", to: "conn.executemany(insert_sql, rows)" }],
+        marks: [
+          { word: "通过事务", lines: ["with conn:", 'conn.execute("BEGIN")', "conn.executemany(insert_sql, rows)"] },
+        ],
+      },
     ],
   },
   "2-8": {
     file: "src/etl/pipeline/samples/build.py",
     blocks: [
       { from: "def select_train(", n: 1 },
-      { from: "SELECT a.appid, r.cutoff_date", n: 7 },
+      { from: 'where, params = appid_condition(appid, "a.appid", "AND")', to: ").fetchall()" },
     ],
     marks: [
-      { word: "2018 年的玩家数", lines: ["FROM raw_ars_players_2018 a"] },
+      { word: "有玩家数", lines: ["FROM raw_ars_players_2018 a"] },
       { word: "是游戏", lines: ["JOIN cleaned_games g"] },
       { word: "评测数大于零", lines: ["JOIN cleaned_review_counts r"] },
       { word: "已上架", lines: ["WHERE g.release_date < r.cutoff_date"] },
       { word: "表连接", lines: ["FROM raw_ars_players_2018 a", "JOIN cleaned_games g", "JOIN cleaned_review_counts r"] },
-      { word: "筛选条件", lines: ["WHERE g.release_date < r.cutoff_date"] },
+      { word: "where", lines: ["WHERE g.release_date < r.cutoff_date"] },
     ],
   },
   "2-9": {
-    file: "src/etl/pipeline/samples/price_features.py",
-    blocks: [
-      { from: "chosen = first_with_regular(candidates, {previous_regular})", n: 4 },
-      { from: "if (", n: 6 },
-      { from: "def segments_before_cutoff(", n: 7 },
-      { from: "if cut > 0 and days > MAX_DISCOUNT_DAYS", n: 4 },
-      { from: "features = {", n: 7 },
-    ],
-    marks: [
-      { word: "接得上的那条", lines: ["chosen = first_with_regular(candidates, {previous_regular})", "chosen = first_with_regular(candidates, next_regulars)"] },
-      { word: "截止日之前", lines: ["def segments_before_cutoff(", "if started_at >= cutoff_moment", "end = min(ended_at, cutoff_moment)"] },
-      { word: "最多算三十天", lines: ["if cut > 0 and days > MAX_DISCOUNT_DAYS", "discount_days = MAX_DISCOUNT_DAYS"] },
-      { word: "记错的一截", lines: ["and runs[i - 1][2] == runs[i + 1][2]", "and days_between(started_at, ended_at) <= MAX_SPIKE_DAYS", "return runs[i - 1][2], runs[i]"] },
-      { word: "改过价就不改", lines: ["and runs[i - 1][2] == runs[i + 1][2]"] },
-      { word: "五个价格特征", lines: ['"price_at_cutoff_usd": price_at_cutoff', '"avg_price_usd": paid / total_days', 'features[f"frac_time_cut{level}"]'] },
+    pages: [
+      {
+        file: "src/etl/pipeline/samples/price_features.py",
+        blocks: [{ from: "def pick_one_per_time(", to: "return kept, unmatched" }],
+        marks: [
+          { word: "同一时刻", lines: ["by_time[started_at].append(segment)", "if len(candidates) == 1"] },
+          { word: "前后原价一致", lines: ["previous_regular = kept[-1][2]", "chosen = first_with_regular(candidates, {previous_regular})", "next_regulars = {", "chosen = first_with_regular(candidates, next_regulars)"] },
+        ],
+      },
+      {
+        at: "截止日之前",
+        file: "src/etl/pipeline/samples/price_features.py",
+        blocks: [
+          { from: "def segments_before_cutoff(", to: "return clipped" },
+          { from: "for regular, price, cut, days in segments_before_cutoff", to: "total_days += days" },
+        ],
+        marks: [
+          { word: "截止日之前", lines: ["if started_at >= cutoff_moment", "end = min(ended_at, cutoff_moment)", "for regular, price, cut, days in segments_before_cutoff"] },
+          { word: "最多算三十天", lines: ["if cut > 0 and days > MAX_DISCOUNT_DAYS", "discount_days = MAX_DISCOUNT_DAYS"] },
+          { word: "超出的部分", lines: ["full_price_days = days - discount_days", "paid += price * discount_days + regular * full_price_days"] },
+        ],
+      },
+      {
+        at: "ITAD 错误",
+        file: "src/etl/pipeline/samples/price_features.py",
+        blocks: [
+          { from: "def regular_runs(", to: "return runs" },
+          { from: "def regular_at_cutoff(", to: "return regular, None" },
+        ],
+        marks: [
+          { word: "ITAD 错误", lines: ["and runs[i - 1][2] == runs[i + 1][2]", "and days_between(started_at, ended_at) <= MAX_SPIKE_DAYS"] },
+          { word: "前后一致的原价", lines: ["return runs[i - 1][2], runs[i]"] },
+        ],
+      },
+      {
+        at: "五个价格特征",
+        file: "src/etl/pipeline/samples/price_features.py",
+        blocks: [
+          { from: "price_at_cutoff, wrong_run = regular_at_cutoff(", n: 1 },
+          { from: "features = {", to: 'features[f"frac_time_cut{level}"]' },
+        ],
+        marks: [
+          { word: "五个价格特征", lines: ['"price_at_cutoff_usd": price_at_cutoff', '"avg_price_usd": paid / total_days', 'features[f"frac_time_cut{level}"]'] },
+        ],
+      },
     ],
   },
   "2-10": {
-    file: "src/etl/crawler/sources/reviews.py",
-    blocks: [
-      { from: "edges = []", n: 10 },
-      { file: "src/etl/pipeline/samples/playtime_features.py", from: "def weighted_median(", n: 8 },
-      { from: "weights.append(window_totals", n: 1 },
-    ],
-    marks: [
-      { word: "均分五段", lines: ["for i in range(WINDOW_COUNT + 1)", "edges.append(start + (end - start) * i // WINDOW_COUNT)", "window_start = 1"] },
-      { word: "按段加权", lines: ["weights.append(window_totals[window] / count_by_window[window])"] },
-      { word: "权重过半", lines: ["half = sum(weights) / 2", "if cumulative >= half"] },
+    pages: [
+      {
+        file: "src/etl/crawler/sources/reviews.py",
+        blocks: [
+          { from: "WINDOW_COUNT = 5", n: 2 },
+          { from: "end = review_counts.cutoff_ts(cutoff_date)", to: "return windows" },
+          { from: 'params["num_per_page"] = PER_PAGE', n: 3 },
+          { from: 'total = body["query_summary"]["total_reviews"]', n: 1 },
+        ],
+        marks: [
+          { word: "均分五段", lines: ["WINDOW_COUNT = 5", "for i in range(WINDOW_COUNT + 1)", "edges.append(start + (end - start) * i // WINDOW_COUNT)"] },
+          { word: "评测总数", lines: ['total = body["query_summary"]["total_reviews"]', 'params["date_range_start"]', 'params["date_range_end"]'] },
+          { word: "最多100条", lines: ["PER_PAGE = 100", 'params["num_per_page"] = PER_PAGE'] },
+        ],
+      },
+      {
+        at: "按段加权",
+        file: "src/etl/pipeline/samples/playtime_features.py",
+        blocks: [
+          { from: "count_by_window = {}", to: 'return {"playtime_median_hrs": weighted_median' },
+          { from: "def weighted_median(", to: "return value" },
+        ],
+        marks: [
+          { word: "按段加权", lines: ["count_by_window[window] = count_by_window.get", "weights.append(window_totals[window] / count_by_window[window])"] },
+          { word: "加权中位数", lines: ["weighted_median(hours, weights)", "def weighted_median("] },
+          { word: "权重过半", lines: ["half = sum(weights) / 2", "if cumulative >= half"] },
+        ],
+      },
     ],
   },
   "4-3": {
@@ -115,7 +244,7 @@ const CODE_SHOTS = {
     blocks: [{ from: "CREATE TABLE IF NOT EXISTS fact_sales", n: 13 }],
     marks: [
       { word: "主键", lines: ["PRIMARY KEY (sample_id)", "sample_id      VARCHAR"] },
-      { word: "只能有一行", lines: ["UNIQUE KEY uk_game_cutoff"] },
+      { word: "仅有一行", lines: ["UNIQUE KEY uk_game_cutoff"] },
       { word: "维度表", lines: ["FOREIGN KEY (appid) REFERENCES dim_game"] },
       { word: "引用中心表", lines: ["PRIMARY KEY (sample_id)"] },
     ],
@@ -131,9 +260,9 @@ const CODE_SHOTS = {
     marks: [
       { word: "PyMySQL", lines: ["return pymysql.connect("] },
       { word: "关闭自动提交", lines: ["autocommit=False"] },
-      { word: "外键对不上", lines: ["def keep_known(", "if key(row) in known", "dropped[reason] += 1"] },
+      { word: "外键的完整性约束", lines: ["def keep_known(", "if key(row) in known", "dropped[reason] += 1"] },
       { word: "读入行数", lines: ["assert read == written"] },
-      { word: "才提交", lines: ["my.commit()"] },
+      { word: "不会无故丢失数据", lines: ["my.commit()"] },
       { word: "整表回滚", lines: ["my.rollback()", { b: 3, text: "raise" }] },
       { word: "etl_log", lines: ["write_log(my, table"] },
     ],
@@ -143,7 +272,7 @@ const CODE_SHOTS = {
     blocks: [{ from: "CREATE OR REPLACE VIEW v_market", n: 24 }],
     marks: [
       { word: "按截止日", lines: ["ROW_NUMBER() OVER (PARTITION BY appid", "ORDER BY cutoff_date DESC) AS rn"] },
-      { word: "最新的一行", lines: ["WHERE rn = 1"] },
+      { word: "销量取这一行", lines: ["WHERE rn = 1"] },
       { word: "估计值", lines: ["SELECT s.*, estimate AS sales"] },
       { word: "六个销量档", lines: ["CASE WHEN sales < 10000", "ELT(sales_tier_no"] },
     ],
@@ -161,8 +290,8 @@ const CODE_SHOTS = {
       { word: "记一次", lines: ["SUM(cut > 0 AND prev_cut = 0)"] },
       { word: "一年打几次", lines: ["/ GREATEST(DATEDIFF", "AS discounts_per_year", "CASE WHEN d.discounts_per_year < 2", "ELSE 4 END AS freq_tier_no"] },
     ],
-    board: { i: 3, lit: "不到两次", marks: [{ word: "降 51% 到 75%", mark: { x: 978, y: 357, w: 292, h: 65 } }] },
-    notes: [["不到两次", "不到 2 次", "3097"], ["八次以上", "8 次以上", "4 万"], ["降 51% 到 75%", "4–8 次、降 51–75%", "3.2 万"]],
+    board: { i: 3, lit: "不到两次", marks: [] },
+    notes: [["不到两次", "不到 2 次", "3097"], ["八次以上", "8 次以上", "4 万"]],
   },
   "4-10": {
     file: "src/etl/warehouse/sql/02_views.sql", codeW: 860,
@@ -201,32 +330,98 @@ const CODE_SHOTS = {
     blocks: [
       { from: "def search(", n: 1 },
       { from: 'appid = int(q) if q.isdigit() else -1', n: 7 },
-      { from: 'if request.args.get("steam") and appid < 0', n: 2 },
+      { from: "hits = [(a, n, n) for a, n in rows]", n: 1 },
+      { from: 'if request.args.get("steam") and appid < 0', n: 6 },
+      { from: "en, zh = pool.map(", n: 1 },
       { from: "resp = requests.get(STEAM_SEARCH", n: 1 },
     ],
     marks: [
       { word: "模糊查询", lines: ['"SELECT g.appid, g.name FROM dim_game g"', '" WHERE g.appid = %s OR g.name LIKE %s"', '" ORDER BY g.appid = %s DESC'] },
-      { word: "Steam 商店", lines: ["steam_search(q) if a not in seen", '"l": "schinese"'] },
+      { word: "Steam 商店", lines: ["steam = steam_search(q)", "hits += [h for h in steam", "en, zh = pool.map(", '"l": lang'] },
       { word: "appid", lines: ["appid = int(q) if q.isdigit() else -1", "and appid < 0"] },
     ],
+  },
+  "5-3": {
+    pages: [
+      {
+        file: "src/web/app.py",
+        blocks: [
+          { from: "STEPS = [", n: 4 },
+          { from: "def run_job(", to: "board.refresh_in_background()" },
+        ],
+        marks: [
+          { word: "采集", lines: ['"model.query"', "for i, cmd in enumerate(STEPS)", "result = subprocess.run("] },
+          { word: "写入 MySQL", lines: ['"etl.warehouse", "--appid"'] },
+          { word: "更新市场数据", lines: ["board.refresh_in_background()"] },
+        ],
+      },
+      {
+        at: "此外",
+        file: "src/web/app.py",
+        blocks: [
+          { from: "REFRESH_SECONDS = 60", n: 1 },
+          { from: "def stalest_appid(", n: 6 },
+          { from: "def refresh_loop(", to: "run_job(appid)" },
+        ],
+        marks: [
+          { word: "定期刷新", lines: ["def refresh_loop(", "while True:"] },
+          { word: "数据最旧", lines: ["ORDER BY cutoff_date", "appid = stalest_appid()"] },
+          { word: "60 秒", lines: ["REFRESH_SECONDS = 60", "time.sleep(REFRESH_SECONDS)"] },
+        ],
+      },
+    ],
+  },
+  // 两个代码窗：左边网页的接口，右边 MCP 的工具，两边调的是同一套函数
+  "5-6": {
+    file: "src/web/app.py", codeW: 860,
+    blocks: [
+      { from: '@app.get("/api/search")', n: 2 },
+      { from: '@app.get("/api/game/<int:appid>")', n: 2 },
+      { from: '@app.post("/api/query/<int:appid>")', n: 2 },
+      { from: '@app.post("/api/feedback")', n: 2 },
+      { from: '@app.get("/api/admin/feedback")', n: 2 },
+      { from: '@app.post("/api/admin/feedback/<int:feedback_id>")', to: "return jsonify(result)" },
+    ],
+    marks: [
+      { word: "网页的接口", lines: ["@app.get(", "@app.post("] },
+      { word: "搜索游戏", lines: ["def search("] },
+      { word: "估算销量", lines: ["def game(", "def start_query("] },
+      { word: "审核反馈", lines: ["def admin_feedback(", "def admin_review("] },
+      { word: "同一个事务", lines: ["result = review.adopt("] },
+    ],
+    right: {
+      file: "src/web/mcp_server.py",
+      blocks: [
+        { from: 'mcp = MCPServer("steam-sales")', n: 1 },
+        { from: "@mcp.tool()", n: 2 },
+        { from: "@mcp.tool()", n: 2 },
+        { from: "@mcp.tool()", n: 2 },
+        { from: "@mcp.tool()", n: 2 },
+        { from: "@mcp.tool()", to: "return review.reject(my, feedback_id)" },
+      ],
+      marks: [
+        { word: "MCP 服务", lines: ['mcp = MCPServer("steam-sales")', "@mcp.tool()"] },
+        { word: "搜索游戏", lines: ["def search("] },
+        { word: "估算销量", lines: ["def estimate("] },
+        { word: "审核反馈", lines: ["def list_feedback(", "def review_feedback("] },
+        { word: "同一个事务", lines: ["return review.adopt("] },
+      ],
+    },
   },
 };
 
 // 右边结果用的数，都是查实过的：
-//   2-6 是 data/logs 里 2026-11-28 全量清洗的汇总日志；4-4 是 MySQL etl_log 里 2026-11-27 那次全量装载的 9 行；
-//   2-9、2-10 的数是 2026-11-29 数 steam.db 得到的；5-2 的候选是 2026-11-30 搜“Obscur”得到的
+//   2-6 是 data/logs 里 2026-11-28 全量清洗的汇总日志（和 2026-11-30 数 steam.db 一致）；4-4 是 MySQL etl_log 里 2026-11-27 那次全量装载的 9 行；
+//   2-9、2-10 的数是 2026-11-29 数 steam.db 得到的；5-2 的候选和用时是 2026-11-30 搜“Baldur”得到的；
+//   5-3 的最旧几款是 2026-11-30 查 v_market（ORDER BY cutoff_date, appid）得到的
 const CODE_FACTS = {
   retries: [2, 4, 8, 16],
   cleanRows: [
     { from: "商店信息", a: 12523, to: "游戏", b: 12408, drops: ["−44 非游戏", "−71 没有上架日"], key: "检查类型" },
-    { from: "评测计数", a: 12575, to: "", b: 11896, drops: ["15 行 → 1 行", "−679 评测为 0"], key: "十五个口径" },
+    { from: "评测计数", a: 12575, to: "", b: 11896, drops: ["15 行 → 1 行", "−679 评测为 0"], key: "评测统计合并" },
     { from: "价格", a: 1146139, to: "", b: 1146139, tag: "切段" },
     { from: "在线人数", a: 435112, to: "", b: 435112, tag: "换算小时" },
     { from: "销量真值", a: 118, to: "", b: 118, tag: "合并" },
-  ],
-  cleanLog: [
-    "raw_store_items 共 12523 行：写入 12408，不是游戏 44，没有上架日 71",
-    "raw_review_counts 共 12575 款：写入 11896，评测数为 0 的 679",
   ],
   etlLog: [
     ["dim_game", 12407, 12407, 0],
@@ -240,12 +435,17 @@ const CODE_FACTS = {
     ["fact_review", 1740618, 1732462, 8156],
   ],
   arkWindows: [140596, 10015, 5824, 3421, 4613],
-  obscurDw: ["Camera Obscura", "Obscure", "Obscure II (Obscure: The Aftermath)", "Metropolis: Lux Obscura", "N.E.R.O.: Nothing Ever Remains Obscure", "Obscure - Challenge Your Mind™"],
-  obscurSteam: ["光与影：33号远征队", "光与影：33号远征队 豪华升级版", "光与影：33号远征队 - 原声音乐", "光与影：33号远征队 - 维尔索的草稿"],
+  baldurDw: ["Baldur's Gate: Enhanced Edition", "Baldur's Gate II: Enhanced Edition"],
+  stalest: [["2018-07-01", "Half-Life 2"], ["2018-07-01", "Counter-Strike: Source"], ["2018-07-01", "Day of Defeat: Source"], ["2018-07-01", "Half-Life 2: Episode One"]],
+  // Steam 补上的：[英文名, 中文名]，Steam 上没有官方中文名的中文名留空
+  baldurSteam: [["Baldur's Gate 3", "博德之门3"], ["Baldur's Gate 3 - Digital Deluxe Edition DLC", ""], ["Baldur's Gate: Siege of Dragonspear", ""],
+    ["Baldur's Gate: Dark Alliance", ""], ["Baldur's Gate 3 Toolkit Data", ""], ["Baldur's Gate: Dark Alliance II", ""],
+    ["Baldur's Gate: Enhanced Edition Official Soundtrack", ""], ["Baldur's Gate: Reflections Of Myth & Valor", ""]],
 };
 
-let CODE_LINES = {};  // 镜号 → [{no, text, block, file}]，读源文件得到
-let BC = null;        // 动作时刻
+let CODE_PAGES = {};  // 镜号 → [{file, lines: [{no, text, block, file}]}]，读源文件得到
+let BC = null;        // 镜号 → 念到哪行亮哪行的时刻（各页的 mark 连成一串，音效也读它）
+let BP = null;        // 镜号 → 每页从什么时刻起显示
 
 // 版面：代码在左，结果在右
 // 字号按 FIT_CHARS 个字符一行来定，更长的行在版面右边缘截断，不为一行长代码把整段缩小；
@@ -254,6 +454,16 @@ const CODE_BOX = { x: 96, y: 168, w: 1180, maxH: 800, maxSize: 30 };
 const FIT_CHARS = 80;
 const MAX_LIT_CHARS = 96;
 const RX = 1360;  // 右边结果的左边缘
+const RIGHT_CODE_X = 1010;  // 两个代码窗的镜：右边代码窗的左边缘
+const PAGE_TURN = 0.35;  // 翻页：旧的一页升出去用的秒数，新的一页紧接着升进来
+
+// 只写了 blocks 的镜就是一页
+const pagesOf = (spec) => spec.pages ?? [{ file: spec.file, blocks: spec.blocks, marks: spec.marks }];
+// 所有代码窗：每镜左边一个（key 是镜号），带 right 的镜右边再一个（key 是镜号加 R）
+const codePanels = () => Object.entries(CODE_SHOTS).flatMap(([id, spec]) => [
+  { key: id, id, pages: pagesOf(spec) },
+  ...(spec.right ? [{ key: id + "R", id, pages: [spec.right] }] : []),
+]);
 
 // 不显示的行：整行注释、空行；Python 的文档字符串整段跳过（赋给变量的多行字符串照常显示，比如建表语句）
 function visibleLines(src) {
@@ -290,45 +500,62 @@ function visibleLines(src) {
 async function loadCode() {
   const files = {};
   const read = async (file) => (files[file] ??= (await (await fetch(file)).text()).replace(/\r/g, "").split("\n"));
-  for (const [id, spec] of Object.entries(CODE_SHOTS)) {
-    const lines = [];
-    let pos = {};
-    let file = spec.file;
-    for (const [bi, b] of spec.blocks.entries()) {
-      const prevFile = file;
-      file = b.file ?? file;
-      const src = await read(file);
-      const shown = visibleLines(src);
-      let k = shown.findIndex((i) => i >= (pos[file] ?? 0) && src[i].includes(b.from));
-      if (k < 0) k = shown.findIndex((i) => src[i].includes(b.from));
-      if (k < 0) throw new Error(`${file} 里找不到“${b.from}”`);
-      const taken = shown.slice(k, k + b.n);
-      for (const i of taken) lines.push({ no: i + 1, text: src[i], block: bi, file: file !== prevFile ? file : null });
-      pos[file] = taken[taken.length - 1] + 1;
+  for (const { key, pages } of codePanels()) {
+    CODE_PAGES[key] = [];
+    for (const page of pages) {
+      const lines = [];
+      const pos = {};
+      let file = page.file;
+      for (const [bi, b] of page.blocks.entries()) {
+        const prevFile = file;
+        file = b.file ?? file;
+        const src = await read(file);
+        const shown = visibleLines(src);
+        let k = shown.findIndex((i) => i >= (pos[file] ?? 0) && src[i].includes(b.from));
+        if (k < 0) k = shown.findIndex((i) => src[i].includes(b.from));
+        if (k < 0) throw new Error(`${file} 里找不到“${b.from}”`);
+        // n：取几行；to：取到包含这段文字的那一行为止
+        let end = k + (b.n ?? 1);
+        if (b.to) {
+          const j = shown.findIndex((i, jj) => jj >= k && src[i].includes(b.to));
+          if (j < 0) throw new Error(`${file} 里“${b.from}”之后找不到“${b.to}”`);
+          end = j + 1;
+        }
+        const taken = shown.slice(k, end);
+        for (const i of taken) lines.push({ no: i + 1, text: src[i], block: bi, file: file !== prevFile ? file : null });
+        pos[file] = taken[taken.length - 1] + 1;
+      }
+      // 去掉公共缩进
+      const indent = Math.min(...lines.map((l) => l.text.match(/^ */)[0].length));
+      for (const l of lines) l.text = l.text.slice(indent);
+      CODE_PAGES[key].push({ file: page.file, lines });
     }
-    // 去掉公共缩进
-    const indent = Math.min(...lines.map((l) => l.text.match(/^ */)[0].length));
-    for (const l of lines) l.text = l.text.slice(indent);
-    CODE_LINES[id] = lines;
   }
 }
 LOADS.push(loadCode());
 
 function prepareCode() {
   BC = {};
-  for (const id of Object.keys(CODE_SHOTS)) {
-    const lines = CODE_LINES[id];
-    // 每个 mark 换成念到的时刻和命中的行号下标
-    BC[id] = CODE_SHOTS[id].marks.map((m) => {
-      const hit = new Set();
-      for (const want of m.lines) {
-        const text = typeof want === "string" ? want : want.text;
-        const exact = text === ")" || text === "raise" || text === "else:";
-        const found = lines.map((l, i) => [l, i]).filter(([l]) => (typeof want === "string" || l.block === want.b) && (exact ? l.text.trim() === text : l.text.includes(text)));
-        if (!found.length) throw new Error(`镜 ${id} 的代码里没有“${text}”`);
-        for (const [, i] of found) hit.add(i);
+  BP = {};
+  for (const { key, id, pages } of codePanels()) {
+    BP[key] = pages.map((p) => (p.at ? word(id, p.at) : s0(id)));
+    BC[key] = [];
+    pages.forEach((page, pi) => {
+      const lines = CODE_PAGES[key][pi].lines;
+      // 每个 mark 换成念到的时刻和命中的行号下标（只在它所在的那一页里找）
+      for (const m of page.marks) {
+        const hit = new Set();
+        for (const want of m.lines) {
+          const text = typeof want === "string" ? want : want.text;
+          const exact = text === ")" || text === "raise" || text === "else:";
+          const found = lines.map((l, i) => [l, i]).filter(([l]) => (typeof want === "string" || l.block === want.b) && (exact ? l.text.trim() === text : l.text.includes(text)));
+          if (!found.length) throw new Error(`镜 ${id} 第 ${pi + 1} 页的代码里没有“${text}”`);
+          for (const [, i] of found) hit.add(i);
+        }
+        const at = word(id, m.word);
+        if (at < BP[id][pi] || (pi + 1 < pages.length && at >= BP[id][pi + 1])) throw new Error(`镜 ${id} 的“${m.word}”念到时不在第 ${pi + 1} 页`);
+        BC[key].push({ at, hit, page: pi });
       }
-      return { at: word(id, m.word), hit };
     });
   }
 }
@@ -339,17 +566,44 @@ function splitComment(text) {
   return m ? [m[1], m[2]] : [text, ""];
 }
 
-function drawCodePanel(ctx, id, t) {
-  const lines = CODE_LINES[id];
-  const spec = CODE_SHOTS[id];
-  const boxW = spec.codeW ?? CODE_BOX.w;
+// 当前显示第几页
+function codePageAt(id, t) {
+  let p = 0;
+  BP[id].forEach((at, i) => { if (t >= at) p = i; });
+  return p;
+}
+
+// key：哪个代码窗（左边是镜号，右边是镜号加 R）
+function drawCodePanel(ctx, id, t, key = id, boxW = CODE_SHOTS[id].codeW ?? CODE_BOX.w) {
+  const p = codePageAt(key, t);
+  // 文件名下面的横线只在这一镜开头画一次
+  const t0 = s0(id);
+  ctx.fillStyle = COLOR.line;
+  ctx.fillRect(CODE_BOX.x, CODE_BOX.y - 22, boxW * ease.outExpo(ramp(t, t0 + 0.15, t0 + 0.8)), 2);
+  // 翻页：上一页往上升出去，这一页在它走完后升进来
+  if (p > 0 && t < BP[key][p] + PAGE_TURN) {
+    const out = ramp(t, BP[key][p], BP[key][p] + PAGE_TURN);
+    ctx.save();
+    ctx.globalAlpha *= 1 - ease.inCubic(out);
+    ctx.translate(0, -40 * ease.inCubic(out));
+    drawCodePage(ctx, id, p - 1, t, boxW, key);
+    ctx.restore();
+  }
+  drawCodePage(ctx, id, p, t, boxW, key);
+}
+
+function drawCodePage(ctx, id, p, t, boxW, key = id) {
+  const { file, lines } = CODE_PAGES[key][p];
+  const marks = BC[key].filter((m) => m.page === p);
+  // 第一页跟着镜头进来；后面的页等上一页升出去再进来
+  const t0 = p === 0 ? s0(id) : BP[key][p] + PAGE_TURN * 0.6;
   const gaps = lines.filter((l, i) => i > 0 && l.block !== lines[i - 1].block).map((l) => (l.file ? 1.2 : 0.5)).reduce((a, b) => a + b, 0);
   // 字号：放得下要亮的最长一行，也放得下所有行
   setFont(ctx, FONT.code, 100, 500);
   const charW = ctx.measureText("0").width / 100;
   const gutterChars = 5;
   const widthOf = (text) => [...text].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e80 ? 1.7 : 1), 0);
-  const litLines = new Set(BC[id].flatMap((m) => [...m.hit]));
+  const litLines = new Set(marks.flatMap((m) => [...m.hit]));
   // 要亮的行整行放得下，但最多按 MAX_LIT_CHARS 个字符算：更长的（多是带长日志文字的一行）裁掉尾巴，不为它把整段缩得看不清
   const litChars = Math.min(MAX_LIT_CHARS, Math.max(0, ...[...litLines].map((i) => widthOf(splitComment(lines[i].text)[0]))));
   const longest = Math.max(...lines.map((l) => widthOf(l.text)));
@@ -357,15 +611,12 @@ function drawCodePanel(ctx, id, t) {
   if (longest - maxChars <= 4) maxChars = longest;  // 只差几个字（比如一个右括号）就整行放下
   const size = Math.min(CODE_BOX.maxSize, boxW / ((maxChars + gutterChars) * charW), CODE_BOX.maxH / ((lines.length + gaps) * 1.5));
   const lh = size * 1.5;
-  const t0 = s0(id);
 
-  // 文件名
-  riseSegs(ctx, [{ text: spec.file, family: FONT.code, size: 22, weight: 500, color: COLOR.dim }], CODE_BOX.x, CODE_BOX.y - 40, ramp(t, t0 + 0.1, t0 + 0.5));
-  ctx.fillStyle = COLOR.line;
-  ctx.fillRect(CODE_BOX.x, CODE_BOX.y - 22, boxW * ease.outExpo(ramp(t, t0 + 0.15, t0 + 0.8)), 2);
+  // 文件名；几页的镜在右上角标页码
+  riseSegs(ctx, [{ text: file, family: FONT.code, size: 22, weight: 500, color: COLOR.dim }], CODE_BOX.x, CODE_BOX.y - 40, ramp(t, t0 + 0.1, t0 + 0.5));
+  if (BP[key].length > 1) riseSegs(ctx, [num(`${p + 1} / ${BP[key].length}`, 20, COLOR.dim, 500)], CODE_BOX.x + boxW, CODE_BOX.y - 40, ramp(t, t0 + 0.1, t0 + 0.5), 0, "right");
 
   // 当前亮哪几行；换一组时 0.25 秒过渡
-  const marks = BC[id];
   let k = -1;
   for (let i = 0; i < marks.length; i++) if (t >= marks[i].at) k = i;
   const lit = (i, kk) => (kk < 0 ? null : marks[kk].hit.has(i));
@@ -406,9 +657,9 @@ function drawCodePanel(ctx, id, t) {
     riseSegs(ctx, segs, CODE_BOX.x, y, enter);
     ctx.restore();
     // 亮着的行，行号左边一道朱红竖条
-    if (on) {
+    if (on && enter > 0) {
       ctx.fillStyle = COLOR.acc;
-      ctx.fillRect(CODE_BOX.x - 22, y - size * 0.95, 4, lh * 0.95 * blend);
+      ctx.fillRect(CODE_BOX.x - 22, y - size * 0.95, 4, lh * 0.95 * blend * ease.outQuint(enter));
     }
     y += lh;
   });
@@ -419,54 +670,83 @@ function drawCodePanel(ctx, id, t) {
 const codeMono = (text, size, color = COLOR.ink, weight = 500) => ({ text, family: FONT.code, size, weight, color });
 const up = (t, at, d = 0.4) => ramp(t, at, at + d);
 
-// 2-2：请求轨道、重试前等待
+// 2-2：单路的请求一条接一条、失败了加倍等待；多路并发后四条轨道交错发出
 function drawRate(ctx, t) {
   const id = "2-2";
-  const one = word(id, "单独限速");
-  const four = word(id, "四个线程");
-  const hour = word(id, "一小时");
-  const lanesY = 300;
-  riseSegs(ctx, [cjk("请求", 22, COLOR.dim)], RX, lanesY - 40, up(t, one - 0.2));
-  // 一条轨道：请求按固定间隔一格一格排开；四个线程时并成四条，格子交错
-  const merge = ease.inOutCubic(ramp(t, four, four + 0.6));
-  for (let lane = 0; lane < 4; lane++) {
-    const y = lanesY + lane * 46 * merge;
-    if (lane > 0 && merge <= 0) continue;
-    growLine(ctx, [[RX, y + 30], [RX + 480, y + 30]], lane === 0 ? ease.outQuint(up(t, one, 0.6)) : merge, { color: COLOR.line, width: 2 });
-    for (let j = 0; j < 16; j++) {
-      const slot = lane === 0 ? lerp(j * 4, j * 4, merge) : j * 4 + lane;
-      const at = lane === 0 ? one + 0.2 + j * 0.12 : four + 0.3 + j * 0.05;
-      const p = ease.outQuint(up(t, at, 0.3));
+  const t0 = s0(id) + 0.5;
+  const unstable = word(id, "不稳定");
+  const widen = word(id, "提高两次请求间隔");
+  const backoff = word(id, "依次用");
+  const most = word(id, "最多重试四次");
+  const multi = word(id, "多路并发采用");
+  const pool = word(id, "线程池");
+  const conns = word(id, "请求池");
+  const gap = word(id, "间隔优化");
+  const laneY = 330;
+  const bar = 64;  // 一次请求占的长度：发出到收到回复
+  const single = 1 - ramp(t, multi, multi + 0.3);
+  const four = ease.outQuint(ramp(t, multi + 0.2, multi + 0.8));
+  // 单路：发出、等回复、再发下一个；提高间隔后两次请求之间空得更开
+  riseSegs(ctx, [cjk("单路", 22, COLOR.dim)], RX, laneY - 50, up(t, t0 - 0.2), up(t, multi, 0.3));
+  if (single > 0) {
+    ctx.save();
+    ctx.globalAlpha *= single;
+    growLine(ctx, [[RX, laneY + 30], [RX + 480, laneY + 30]], ease.outQuint(up(t, t0, 0.6)), { color: COLOR.line, width: 2 });
+    const space = lerp(10, 44, ease.inOutCubic(up(t, widen, 0.8)));
+    for (let j = 0; j < 7; j++) {
+      const x = RX + j * (bar + space);
+      if (x + bar > RX + 480) break;
+      const p = ease.outQuint(up(t, t0 + 0.3 + j * 0.45, 0.4));
       if (p <= 0) continue;
-      ctx.fillStyle = COLOR.ink;
-      ctx.globalAlpha = 0.8 * p;
-      ctx.fillRect(RX + slot * 7.5, y + 30 - 24 * p, 6, 24 * p);
-      ctx.globalAlpha = 1;
+      const fail = j === 2 && t >= unstable;
+      ctx.fillStyle = fail ? COLOR.acc : COLOR.ink;
+      ctx.globalAlpha = (fail ? 0.9 : 0.75) * single;
+      ctx.fillRect(x, laneY + 6, bar * p, 24);
+    }
+    ctx.restore();
+    riseSegs(ctx, [codeMono("429 / 超时", 18, COLOR.acc)], RX + 2 * (bar + 10), laneY - 4, up(t, unstable + 0.2), up(t, multi, 0.3));
+  }
+  // 多路并发：四条轨道，相邻两条只差一个发出间隔
+  if (four > 0) {
+    for (let lane = 0; lane < 4; lane++) {
+      const y = laneY - 20 + lane * 44;
+      growLine(ctx, [[RX, y + 30], [RX + 480, y + 30]], four, { color: COLOR.line, width: 2 });
+      for (let j = 0; j < 6; j++) {
+        const x = RX + lane * 36 + j * (bar + 16);
+        if (x + bar > RX + 480) break;
+        const p = ease.outQuint(up(t, multi + 0.4 + lane * 0.08 + j * 0.12, 0.35));
+        if (p <= 0) continue;
+        ctx.fillStyle = COLOR.ink;
+        ctx.globalAlpha = 0.75;
+        ctx.fillRect(x, y + 6, bar * p, 24);
+        ctx.globalAlpha = 1;
+      }
     }
   }
-  riseSegs(ctx, [cjk("合计 ", 22, COLOR.dim), num("4", 34), cjk(" 次/秒", 22, COLOR.dim)], RX + 480, lanesY - 40, up(t, four + 0.4), up(t, hour - 0.2), "right");
-  riseSegs(ctx, [cjk("约 ", 22, COLOR.dim), num("1", 34, COLOR.acc), cjk(" 小时", 22, COLOR.acc)], RX + 480, lanesY - 40, up(t, hour), 0, "right");
-  // 限流：一格变红；加倍：后面依次长出四根等待的条
-  const limit = word(id, "限流");
-  const twice = word(id, "加倍");
-  const ry = 600;
-  riseSegs(ctx, [cjk("重试前等待", 22, COLOR.dim)], RX, ry, up(t, twice - 0.3));
-  const red = ease.outQuint(up(t, limit, 0.3));
-  if (red > 0) {
-    ctx.fillStyle = COLOR.acc;
-    ctx.fillRect(RX, ry + 30, 24, 24 * red);
-    riseSegs(ctx, [codeMono("429 / 5xx", 18, COLOR.acc)], RX + 36, ry + 50, red);
+  riseSegs(ctx, [cjk("线程池 ", 22, COLOR.dim), num("4", 30), cjk(" 线程", 22, COLOR.dim)], RX, laneY - 50, up(t, pool));
+  riseSegs(ctx, [cjk("连接复用 ", 20, COLOR.dim), num("32", 26), cjk(" 条", 20, COLOR.dim)], RX + 480, laneY - 50, up(t, conns), 0, "right");
+  // 发出间隔：第一、二条轨道第一次请求的发出时刻之间
+  const gp = ease.outQuint(up(t, gap, 0.5));
+  if (gp > 0) {
+    const x0 = RX;
+    const x1 = RX + 36;
+    const y = laneY + 170;
+    growLine(ctx, [[x0, y - 14], [x0, y], [x1, y], [x1, y - 14]], gp, { color: COLOR.acc, width: 2 });
+    riseSegs(ctx, [cjk("发出间隔", 20, COLOR.acc)], x1 + 16, y + 6, up(t, gap + 0.2));
+    riseSegs(ctx, [cjk("合计 ", 22, COLOR.dim), num("4", 34, COLOR.acc), cjk(" 次/秒", 22, COLOR.dim)], RX + 480, y + 6, up(t, gap + 0.5), 0, "right");
   }
+  // 指数退避：失败后等 2、4、8、16 秒再试
+  const ry = 640;
+  riseSegs(ctx, [cjk("重试前等待", 22, COLOR.dim)], RX, ry, up(t, backoff - 0.2));
   CODE_FACTS.retries.forEach((s, i) => {
-    const y = ry + 100 + i * 54;
-    const p = up(t, twice + i * 0.35, 0.6);
+    const y = ry + 60 + i * 54;
+    const p = up(t, backoff + 0.3 + i * 0.45, 0.6);
     if (p <= 0) return;
     ctx.fillStyle = COLOR.ink;
     ctx.fillRect(RX, y - 20, s * 18 * ease.outExpo(p), 26);
-    riseSegs(ctx, [num(String(s), 28), cjk(" 秒", 20, COLOR.dim)], RX + s * 18 + 14, y + 4, up(t, twice + i * 0.35 + 0.3));
+    riseSegs(ctx, [num(String(s), 28), cjk(" 秒", 20, COLOR.dim)], RX + s * 18 + 14, y + 4, up(t, backoff + 0.3 + i * 0.45 + 0.3));
   });
-  const give = word(id, "直接放弃");
-  riseSegs(ctx, [num("4xx", 32, COLOR.acc), cjk("  放弃", 24, COLOR.acc)], RX, 950, up(t, give));
+  riseSegs(ctx, [cjk("最多 ", 22, COLOR.dim), num("4", 34, COLOR.acc), cjk(" 次", 22, COLOR.dim)], RX + 480, ry, up(t, most), 0, "right");
 }
 
 // 2-5：请求键，拿 Stardew Valley 举例
@@ -482,7 +762,7 @@ function drawKeys(ctx, t) {
   const keyRow = (parts, at, y, tail) => {
     let x = RX;
     parts.forEach((p, i) => {
-      const w = riseSegs(ctx, [codeMono(p, 22, i === parts.length - 1 ? COLOR.acc : COLOR.ink, 600)], x, y, up(t, at + i * 0.3));
+      riseSegs(ctx, [codeMono(p, 22, i === parts.length - 1 ? COLOR.acc : COLOR.ink, 600)], x, y, up(t, at + i * 0.3));
       setFont(ctx, FONT.code, 22, 600);
       x += ctx.measureText(p).width;
     });
@@ -490,48 +770,56 @@ function drawKeys(ctx, t) {
   };
   keyRow(["413150", "|2018-07-01", "|lang:schinese"], word(id, "截止日和口径"), 490, "× 15 口径");
   keyRow(["413150", "|2018-07-01", "|3"], word(id, "截止日和段号"), 610, "× 5 段");
-  const many = word(id, "几十个请求");
-  riseSegs(ctx, numUnit(rolled(64, up(t, many, 1.0)), "次", 56, COLOR.acc), RX, 750, up(t, many));
-  const done = word(id, "有结果");
-  const retry = word(id, "下次重试");
+  // 不冲突：这一款 3 个截止日一共 64 个请求，各有各的键；不重复：有定论的跳过
+  const apart = word(id, "不冲突");
+  riseSegs(ctx, numUnit(rolled(64, up(t, apart, 1.0)), "次", 56, COLOR.acc), RX, 750, up(t, apart));
+  const again = word(id, "不重复");
   const tag = (text, at, y, color) => {
     const p = up(t, at, 0.5);
     growBox(ctx, RX, y - 34, 480, 50, p, { color, width: 2 });
     riseSegs(ctx, [cjk(text, 20, color)], RX + 16, y, up(t, at + 0.1));
   };
-  tag("跳过：200、未收录、空结果", done, 850, COLOR.ink);
-  tag("重试：超时、断线、parse_error", retry, 920, COLOR.acc);
+  tag("跳过：200、未收录、空结果", again, 850, COLOR.ink);
+  tag("重试：超时、断线、parse_error", again + 0.4, 920, COLOR.acc);
 }
 
-// 2-6：五张表 raw → cleaned 的行数
+// 2-6：五张表 raw → cleaned 的行数，念到哪张表就在那一行标上做了什么；最后是事务
 function drawCleanRows(ctx, t) {
   const id = "2-6";
-  const start = word(id, "直接可用的表");
-  const two = word(id, "两张会删行");
-  const keep = word(id, "不删行");
+  const start = s0(id) + 0.6;
+  const notGame = word(id, "非游戏应用不写入");
+  const earliest = word(id, "上架时间中最早");
+  const merge = word(id, "评测统计合并");
+  const at = {
+    "检查类型": [notGame, earliest + 0.6],
+    "评测统计合并": [merge, merge + 0.5],
+    "切段": word(id, "变价时刻"),
+    "换算小时": word(id, "每月玩家小时"),
+    "合并": word(id, "每月玩家小时") + 0.8,
+  };
   CODE_FACTS.cleanRows.forEach((r, i) => {
-    const y = 270 + i * 112;
-    const at = start + i * 0.2;
-    const red = i < 2 && t >= two;
+    const y = 250 + i * 112;
+    const red = (i === 0 && t >= notGame) || (i === 1 && t >= merge);
     const color = red ? COLOR.acc : COLOR.ink;
-    riseSegs(ctx, [cjk(r.from + " ", 22, COLOR.dim), num(String(r.a), 26, COLOR.ink, 500), cjk("  →  ", 22, COLOR.dim), cjk(r.to ? r.to + " " : "", 22, color), num(String(r.b), 26, color)], RX, y, up(t, at));
-    if (r.drops) {
-      const at1 = r.key === "检查类型" ? [word(id, "检查类型"), word(id, "一个都没有就不写入")] : [word(id, "十五个口径"), word(id, "无从算起")];
-      r.drops.forEach((d, j) => riseSegs(ctx, [cjk(d, 20, COLOR.acc)], RX + j * 200, y + 40, up(t, at1[j] + 0.2)));
-    }
-    if (r.tag) riseSegs(ctx, [cjk(r.tag, 20, COLOR.dim)], RX, y + 40, up(t, keep + (i - 2) * 0.35));
+    riseSegs(ctx, [cjk(r.from + " ", 22, COLOR.dim), num(String(r.a), 26, COLOR.ink, 500), cjk("  →  ", 22, COLOR.dim), cjk(r.to ? r.to + " " : "", 22, color), num(String(r.b), 26, color)], RX, y, up(t, start + i * 0.2));
+    if (r.drops) r.drops.forEach((d, j) => riseSegs(ctx, [cjk(d, 20, COLOR.acc)], RX + j * 200, y + 40, up(t, at[r.key][j] + 0.2)));
+    if (r.tag) riseSegs(ctx, [cjk(r.tag, 20, COLOR.dim)], RX, y + 40, up(t, at[r.tag]));
   });
-  const sum = word(id, "去掉多少");
-  CODE_FACTS.cleanLog.forEach((line, i) => riseSegs(ctx, [codeMono(line, 14, COLOR.ink)], RX, 860 + i * 34, up(t, sum + i * 0.25)));
+  // 事务：删旧表、建新表、写入一起提交；出错整体撤销，旧表原样
+  const tx = word(id, "通过事务");
+  const p = up(t, tx, 0.5);
+  growBox(ctx, RX, 820, 480, 150, p, { color: COLOR.acc, width: 3 });
+  riseSegs(ctx, [disp("事务", 28, COLOR.acc)], RX + 24, 868, up(t, tx + 0.1));
+  riseSegs(ctx, [codeMono("DROP → CREATE → INSERT", 18, COLOR.ink)], RX + 24, 908, up(t, tx + 0.3));
+  riseSegs(ctx, [cjk("出错 → 回滚，旧表保留", 20, COLOR.acc)], RX + 24, 946, up(t, tx + 0.6));
 }
 
 // 2-8：四个条件，训练、校准、查询的行数
 function drawConditions(ctx, t) {
   const id = "2-8";
-  const four = word(id, "四个条件");
-  const conds = [["有 2018 玩家数", "2018 年的玩家数", "JOIN"], ["是游戏", "是游戏", "JOIN"], ["评测数 > 0", "评测数大于零", "JOIN"], ["已上架", "已上架", "WHERE"]];
+  const conds = [["有 2018 玩家数", "有玩家数", "JOIN"], ["是游戏", "是游戏", "JOIN"], ["评测数 > 0", "评测数大于零", "JOIN"], ["已上架", "已上架", "WHERE"]];
   const join = word(id, "表连接");
-  const where = word(id, "筛选条件");
+  const where = word(id, "where");
   conds.forEach(([text, w, how], i) => {
     const at = word(id, w);
     const y = 290 + i * 66;
@@ -543,7 +831,7 @@ function drawConditions(ctx, t) {
     riseSegs(ctx, [cjk(text, 26)], RX + 30, y, p);
     riseSegs(ctx, [codeMono(how, 20, COLOR.acc, 600)], RX + 470, y, up(t, how === "JOIN" ? join + i * 0.15 : where), 0, "right");
   });
-  const rows = [["训练", FACTS.train, four], ["校准", FACTS.calib, word(id, "沿用同一套条件")], ["查询", FACTS.query, word(id, "沿用同一套条件") + 0.3]];
+  const rows = [["训练", FACTS.train, join + 0.6], ["校准", FACTS.calib, where + 0.5], ["查询", FACTS.query, where + 0.8]];
   rows.forEach(([name, n, at], i) => {
     const y = 640 + i * 90;
     riseSegs(ctx, [cjk(name, 26, COLOR.dim)], RX, y, up(t, at));
@@ -554,13 +842,13 @@ function drawConditions(ctx, t) {
 // 2-9：Team Fortress 2 的原价折线，记错的一截
 function drawPrices(ctx, t) {
   const id = "2-9";
-  const a = word(id, "接得上的那条");
+  const a = word(id, "前后原价一致");
   riseSegs(ctx, [cjk("同一时刻多条 ", 20, COLOR.dim), num("490", 28), cjk(" 处", 20, COLOR.dim)], RX, 250, up(t, a + 0.3));
   const d30 = word(id, "最多算三十天");
   riseSegs(ctx, [cjk("折扣超过 30 天 ", 20, COLOR.dim), num("4380", 28), cjk(" 段", 20, COLOR.dim)], RX, 300, up(t, d30 + 0.3));
   // 折线：2017-11 到 2019-03，原价一直 0，2018-05-30 到 11-07 记成 19.99
-  const wrong = word(id, "记错的一截");
-  const tf2 = word(id, "Team Fortress 2");
+  const wrong = word(id, "ITAD 错误");
+  const fix = word(id, "前后一致的原价");
   const day = (y, m, d) => Date.UTC(y, m - 1, d);
   const x0 = day(2017, 11, 1);
   const x1 = day(2019, 3, 1);
@@ -569,19 +857,17 @@ function drawPrices(ctx, t) {
   const top = 420;
   const pts = [[X(x0), base], [X(day(2018, 5, 30)), base], [X(day(2018, 5, 30)), top], [X(day(2018, 11, 7)), top], [X(day(2018, 11, 7)), base], [X(x1), base]];
   const lp = ease.outQuint(up(t, wrong - 0.2, 1.0));
+  riseSegs(ctx, [cjk("Team Fortress 2", 24)], RX, 380, up(t, wrong - 0.2));
   growLine(ctx, [[RX, base + 2], [RX + 480, base + 2]], lp, { color: COLOR.line, width: 2 });
   growLine(ctx, pts, lp, { color: COLOR.ink, width: 3 });
-  const redP = ease.outQuint(up(t, tf2, 0.5));
+  const redP = ease.outQuint(up(t, wrong + 0.6, 0.5));
   if (redP > 0) growLine(ctx, pts.slice(1, 5), redP, { color: COLOR.acc, width: 4 });
   const cx = X(day(2018, 7, 1));
   growLine(ctx, [[cx, base + 30], [cx, top - 40]], ease.outQuint(up(t, wrong + 0.3, 0.4)), { color: COLOR.dim, width: 2, dash: [6, 6] });
   riseSegs(ctx, [cjk("截止日", 18, COLOR.dim)], cx, base + 56, up(t, wrong + 0.4), 0, "center");
   riseSegs(ctx, [num("19.99", 20, COLOR.acc)], (pts[2][0] + pts[3][0]) / 2, top - 12, up(t, wrong + 0.6), 0, "center");
-  riseSegs(ctx, [cjk("Team Fortress 2", 24)], RX, 380, up(t, tf2));
-  riseSegs(ctx, [num("19.99", 26, COLOR.dim), cjk("  →  ", 22, COLOR.dim), num("0", 26, COLOR.acc)], RX, 640, up(t, tf2 + 0.4));
-  riseSegs(ctx, [cjk("原价记错 ", 20, COLOR.dim), num("82", 28, COLOR.acc), cjk(" 个样本", 20, COLOR.dim)], RX, 690, up(t, tf2 + 0.7));
-  const keep = word(id, "改过价就不改");
-  riseSegs(ctx, [cjk("CS:GO 真转免费：前后不同，不改", 20, COLOR.dim)], RX, 740, up(t, keep));
+  riseSegs(ctx, [num("19.99", 26, COLOR.dim), cjk("  →  ", 22, COLOR.dim), num("0", 26, COLOR.acc)], RX, 660, up(t, fix));
+  riseSegs(ctx, [cjk("原价记错 ", 20, COLOR.dim), num("82", 28, COLOR.acc), cjk(" 个样本", 20, COLOR.dim)], RX, 710, up(t, fix + 0.3));
   const five = word(id, "五个价格特征");
   [["截止日原价", "平均实付价"], ["降 25%", "降 50%", "降 75%"]].forEach((row, r) => {
     row.forEach((name, j) => riseSegs(ctx, [cjk(name, 22, COLOR.ink)], RX + j * (r ? 150 : 200), 830 + r * 50, up(t, five + (r * 2 + j) * 0.12)));
@@ -594,7 +880,7 @@ function drawWindows(ctx, t) {
   const rnd = word(id, "随机抽样");
   const five = word(id, "均分五段");
   const total = word(id, "评测总数");
-  const hundred = word(id, "至多一百条");
+  const hundred = word(id, "最多100条");
   const weigh = word(id, "按段加权");
   const half = word(id, "权重过半");
   const hrs = word(id, "人均小时");
@@ -603,8 +889,8 @@ function drawWindows(ctx, t) {
   const aw = 480;
   const ay = 520;
   growLine(ctx, [[ax, ay], [ax + aw, ay]], ease.outQuint(up(t, rnd, 0.6)), { color: COLOR.ink, width: 2 });
-  riseSegs(ctx, [cjk("上架", 18, COLOR.dim)], ax, ay + 30, up(t, rnd + 0.2));
-  riseSegs(ctx, [num("2018-07-01", 18, COLOR.dim, 500)], ax + aw, ay + 30, up(t, rnd + 0.2), 0, "right");
+  riseSegs(ctx, [cjk("上架", 18, COLOR.dim)], ax, ay + 136, up(t, rnd + 0.2));
+  riseSegs(ctx, [num("2018-07-01", 18, COLOR.dim, 500)], ax + aw, ay + 136, up(t, rnd + 0.2), 0, "right");
   const rand = seededRandom(3);
   const seg = aw / 5;
   // 只看最新的一百条：全挤在截止日前不久；分段后每段各取一百条
@@ -649,7 +935,7 @@ function drawWindows(ctx, t) {
     ctx.globalAlpha = 1;
   }
   riseSegs(ctx, [cjk("含抢先体验期", 16, COLOR.acc)], ax, ay - 230, up(t, total + 0.4));
-  riseSegs(ctx, [cjk("每点 ", 18, COLOR.dim), num("× 1406", 22, COLOR.acc)], ax, ay + 160, up(t, weigh + 0.3));
+  riseSegs(ctx, [cjk("每点 ", 18, COLOR.dim), num("× 1406", 22, COLOR.acc)], ax, ay + 186, up(t, weigh + 0.3));
   riseSegs(ctx, [cjk("普通中位数 ", 20, COLOR.dim), num("95.3", 32, COLOR.dim), cjk(" 小时", 20, COLOR.dim)], RX, 760, up(t, half));
   riseSegs(ctx, [cjk("加权中位数 ", 20, COLOR.acc), num("121.8", 40, COLOR.acc), cjk(" 小时", 20, COLOR.acc)], RX, 830, up(t, half + 0.4));
   riseSegs(ctx, [cjk("模型特征｜信号 B", 22, COLOR.ink)], RX, 890, up(t, hrs));
@@ -659,7 +945,7 @@ function drawWindows(ctx, t) {
 function drawSchemaKeys(ctx, t) {
   const id = "4-3";
   const pk = word(id, "主键");
-  const uq = word(id, "只能有一行");
+  const uq = word(id, "仅有一行");
   const fk = word(id, "维度表");
   const ref = word(id, "引用中心表");
   const box = (name, y, at, acc, tag) => {
@@ -683,8 +969,8 @@ function drawSchemaKeys(ctx, t) {
 function drawLoadLog(ctx, t) {
   const id = "4-4";
   const pym = word(id, "PyMySQL");
-  const fk = word(id, "外键对不上");
-  const commit = word(id, "才提交");
+  const fk = word(id, "外键的完整性约束");
+  const commit = word(id, "不会无故丢失数据");
   riseSegs(ctx, [codeMono("fact_price_history", 22, COLOR.ink, 600)], RX, 200, up(t, pym));
   // 一批行从左往右流进框，外键对不上的变灰掉落
   const bx = RX + 220;
@@ -743,7 +1029,7 @@ function drawLatest(ctx, t) {
   const id = "4-5";
   const t0 = s0(id) + 0.8;
   const sort = word(id, "按截止日");
-  const keep = word(id, "最新的一行");
+  const keep = word(id, "销量取这一行");
   const est = word(id, "估计值");
   const tier = word(id, "六个销量档");
   const web = word(id, "网页查询");
@@ -815,15 +1101,69 @@ function drawCandidates(ctx, t) {
   const ap = word(id, "appid");
   const t0 = s0(id) + 0.6;
   growBox(ctx, RX, 200, 480, 54, up(t, t0, 0.5), { color: COLOR.ink, width: 2 });
-  riseSegs(ctx, [cjk("Obscur", 24)], RX + 18, 236, up(t, t0 + 0.2));
-  riseSegs(ctx, [cjk("数仓 ", 20, COLOR.dim), num("6", 24), cjk(" 款  ", 20, COLOR.dim), num("0.11", 24), cjk(" 秒", 20, COLOR.dim)], RX, 300, up(t, dw + 0.2));
-  CODE_FACTS.obscurDw.forEach((n, i) => riseSegs(ctx, [cjk(n, 19)], RX + 18, 344 + i * 38, up(t, dw + 0.4 + i * 0.08)));
-  riseSegs(ctx, [cjk("Steam ", 20, COLOR.dim), num("4", 24), cjk(" 款  ", 20, COLOR.dim), num("3.5", 24), cjk(" 秒", 20, COLOR.dim)], RX, 600, up(t, st + 0.2));
-  CODE_FACTS.obscurSteam.forEach((n, i) => riseSegs(ctx, [cjk(n, 19, i === 0 ? COLOR.acc : COLOR.ink)], RX + 18, 644 + i * 38, up(t, st + 0.5 + i * 0.1)));
-  riseSegs(ctx, [num("1903340", 19, COLOR.acc, 500)], RX + 480, 644, up(t, st + 0.8), 0, "right");
+  riseSegs(ctx, [cjk("Baldur", 24)], RX + 18, 236, up(t, t0 + 0.2));
+  const dwRows = CODE_FACTS.baldurDw;
+  riseSegs(ctx, [cjk("数仓 ", 20, COLOR.dim), num(String(dwRows.length), 24), cjk(" 款  ", 20, COLOR.dim), num("0.16", 24), cjk(" 秒", 20, COLOR.dim)], RX, 300, up(t, dw + 0.2));
+  dwRows.forEach((n, i) => riseSegs(ctx, [cjk(n, 19)], RX + 18, 344 + i * 38, up(t, dw + 0.4 + i * 0.08)));
+  // Steam 补上的：中英文各问一次，有官方中文名的配上中文名（博德之门3）
+  const stRows = CODE_FACTS.baldurSteam;
+  riseSegs(ctx, [cjk("Steam ", 20, COLOR.dim), num(String(stRows.length), 24), cjk(" 款  ", 20, COLOR.dim), num("3.5", 24), cjk(" 秒", 20, COLOR.dim)], RX, 460, up(t, st + 0.2));
+  stRows.forEach(([n, z], i) => {
+    const segs = [cjk(n, 19, i === 0 ? COLOR.acc : COLOR.ink)];
+    if (z) segs.push(cjk("  " + z, 19, i === 0 ? COLOR.acc : COLOR.dim));
+    riseSegs(ctx, segs, RX + 18, 504 + i * 38, up(t, st + 0.5 + i * 0.08));
+  });
+  riseSegs(ctx, [num("1086940", 19, COLOR.acc, 500)], RX + 540, 504, up(t, st + 0.8), 0, "right");
   growBox(ctx, RX, 840, 480, 54, up(t, ap, 0.5), { color: COLOR.acc, width: 2 });
-  riseSegs(ctx, [num("1903340", 24, COLOR.acc)], RX + 18, 876, up(t, ap + 0.2));
+  riseSegs(ctx, [num("1086940", 24, COLOR.acc)], RX + 18, 876, up(t, ap + 0.2));
   riseSegs(ctx, [cjk("直接查询", 20, COLOR.acc)], RX + 462, 876, up(t, ap + 0.4), 0, "right");
+}
+
+// 5-3：第 1 页是一款游戏的现场 ETL 两步，第 2 页是市场里日期最旧的几款，每 60 秒刷新排头那款
+function drawRefresh(ctx, t) {
+  const id = "5-3";
+  const t0 = s0(id) + 0.6;
+  const crawl = word(id, "采集");
+  const load = word(id, "写入 MySQL");
+  const upd = word(id, "更新市场数据");
+  const turn = word(id, "此外");
+  const old = word(id, "数据最旧");
+  const tick = word(id, "60 秒");
+  // 第 1 页：翻页时淡出
+  ctx.save();
+  ctx.globalAlpha *= 1 - up(t, turn, PAGE_TURN);
+  if (t < turn + PAGE_TURN) {
+    riseSegs(ctx, [cjk("博德之门3", 26)], RX, 240, up(t, t0));
+    riseSegs(ctx, [codeMono("1086940", 20, COLOR.dim)], RX, 280, up(t, t0 + 0.1));
+    const steps = [[crawl, "采集 · 清洗 · 估算", "model.query"], [load, "装载", "etl.warehouse --appid"]];
+    steps.forEach(([at, name, cmd], i) => {
+      const y = 400 + i * 130;
+      const lit = t >= at && (i + 1 === steps.length ? t < upd : t < steps[i + 1][0]);
+      growBox(ctx, RX, y - 40, 480, 96, up(t, at, 0.5), { color: lit ? COLOR.acc : COLOR.ink, width: lit ? 3 : 2 });
+      riseSegs(ctx, [num(String(i + 1), 24, COLOR.acc), cjk("  " + name, 26)], RX + 22, y, up(t, at + 0.1));
+      riseSegs(ctx, [codeMono(cmd, 18, COLOR.dim)], RX + 58, y + 36, up(t, at + 0.2));
+    });
+    growArrow(ctx, [[RX + 40, 456], [RX + 40, 486]], up(t, load - 0.2, 0.4), { color: COLOR.ink, width: 2 });
+    growArrow(ctx, [[RX + 40, 586], [RX + 40, 636]], up(t, upd - 0.2, 0.4), { color: COLOR.acc, width: 3 });
+    riseSegs(ctx, [codeMono("v_market", 24), cjk("  +1 款", 28, COLOR.acc)], RX, 690, up(t, upd));
+  }
+  ctx.restore();
+  if (t < turn) return;
+  // 第 2 页：截止日从旧到新；念到“60 秒”排头那款换成今天、移到最后，下一款顶上来
+  const rows = CODE_FACTS.stalest;
+  riseSegs(ctx, [codeMono("v_market", 20, COLOR.dim), cjk("  截止日从旧到新", 20, COLOR.dim)], RX, 240, up(t, turn + 0.2));
+  const shift = ease.inOutCubic(up(t, tick + 0.5, 0.7));
+  rows.forEach(([date, name], i) => {
+    const at = turn + 0.3 + i * 0.12;
+    const first = i === 0;
+    const y = 330 + (first ? lerp(0, rows.length - 1, shift) : i - shift) * 80;
+    const today = first && t >= tick;
+    riseSegs(ctx, [num(today ? "2026-11-30" : date, 22, today ? COLOR.acc : COLOR.dim, 500)], RX, y, up(t, at));
+    riseSegs(ctx, [cjk(name, 22)], RX + 170, y, up(t, at + 0.05));
+  });
+  // 排头那款描朱红：念到“数据最旧”框住第一行，换成今天后框跟到新的排头
+  growBox(ctx, RX - 20, 330 - 40, 540, 60, up(t, old, 0.5), { color: COLOR.acc, width: 3 });
+  riseSegs(ctx, [cjk("每 ", 22, COLOR.dim), num("60", 30), cjk(" 秒 ", 22, COLOR.dim), num("1", 30), cjk(" 款", 22, COLOR.dim)], RX, 700, up(t, tick));
 }
 
 const RESULTS = {
@@ -831,7 +1171,7 @@ const RESULTS = {
   "4-3": drawSchemaKeys, "4-4": drawLoadLog, "4-5": drawLatest,
   "4-9": (c, t) => drawViewBoard(c, t, "4-9"), "4-10": (c, t) => drawViewBoard(c, t, "4-10"),
   "4-11": (c, t) => drawViewBoard(c, t, "4-11"), "4-12": (c, t) => drawViewBoard(c, t, "4-12"),
-  "5-2": drawCandidates,
+  "5-2": drawCandidates, "5-3": drawRefresh,
 };
 
 // 代码镜在下一镜开头 0.4 秒里整屏升出去
@@ -840,7 +1180,14 @@ function drawCode(ctx, chart, t) {
     if (!visible(id, t)) continue;
     withExit(ctx, exitOf(id, t), () => {
       drawCodePanel(ctx, id, t);
-      RESULTS[id](ctx, t);
+      const right = CODE_SHOTS[id].right;
+      if (right) {
+        // 右边的代码窗：整个往右挪，宽度是剩下的版面
+        ctx.save();
+        ctx.translate(RIGHT_CODE_X - CODE_BOX.x, 0);
+        drawCodePanel(ctx, id, t, id + "R", W - RIGHT_CODE_X - CODE_BOX.x);
+        ctx.restore();
+      } else RESULTS[id](ctx, t);
     });
   }
 }

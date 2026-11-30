@@ -708,7 +708,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 | --- | --- | --- |
 | `GET /api/market` | 全市场销量分布：log10(销量) 从 1 到 8 每 0.025 一格的款数、中位数、款数 | 读 `v_market` |
 | `GET /api/board` | 市场看板 7 张图的数据，最近一次算好的结果 | 读 5 个视图和 `dim_game_tag`、`dim_game`、`fact_price_summary` |
-| `GET /api/search?q=` | 按名字或 appid 找游戏，最多 10 个：先列数仓里有的（评测多的排前），带 `steam=1` 时再补 Steam 商店搜索（`/api/storesearch`，中英文名都行）搜到、数仓里没有的。数仓那一步约 0.1 秒，问 Steam 要 3 秒左右（11-30 实测 2.8–3.8 秒），网页先不带它出候选，再带上补全；输的是 appid 就不问 Steam，回车直接查 | 读 `dim_game`、`fact_sales`；问 Steam |
+| `GET /api/search?q=` | 按名字或 appid 找游戏，最多 10 个：先列数仓里有的（评测多的排前），带 `steam=1` 时再补 Steam 商店搜索（`/api/storesearch`，中英文名都行）搜到、数仓里没有的。数仓里只存英文名；Steam 那一步英文、中文各问一次（同时发），按 appid 合并，有官方中文名的候选配上中文名（数仓里那几款 Steam 也搜到了就一起配上），候选栏两三秒后刷新成中英双名。Steam 接口一次最多 10 条，不能翻页。数仓那一步约 0.1 秒，问 Steam 要 3 秒左右（11-30 实测 2.8–3.8 秒），网页先不带它出候选，再带上补全；输的是 appid 就不问 Steam，回车直接查 | 读 `dim_game`、`fact_sales`；问 Steam |
 | `GET /api/game/<appid>` | 这款游戏今天的 `query` 样本（不是今天的返回 404，前端转去现场查询）：商店、价格、在线、评测数据和估算。价格和在线只取到截止日 | 读维度、中心、汇总和明细表；模型输入从 SQLite 的 `cleaned_samples` 读 |
 | `POST /api/query/<appid>` | 没有今天的 `query` 样本的游戏：后台依次跑 `python -m model.query`（清掉这款旧的 `query` 数据、并行采集、只清洗这一款）和 `python -m etl.warehouse --appid`（只装这一款） | 写 SQLite、MySQL |
 | `GET /api/query/<appid>` | 上面那个任务走到第几步、成功还是失败 | — |
@@ -722,7 +722,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 
 - **只估今天**：打开一款游戏取它的 `query` 样本；没有，或者不是今天（UTC）采的，就现场查询一次，覆盖旧样本。`train`、`calib` 样本的真值是历史快照，不上网页。
 - **估算现算**：每次打开都用冻结模型重算（几毫秒），模型页要的两路信号、权重、区间倍数一起给出。`query` 样本第一次算出来时写进 `fact_sales.estimate` 和 `fact_estimate`（一个事务），之后就进了 `v_market` 和看板。
-- **定期更新**：网页开着时后台每 60 秒挑 `v_market` 里截止日最旧、不是今天的一款（多数是真值占位的），走一遍和现场查询一样的两步，再写入估算，看板跟着重算。一次只更新一款；有人正在现场查询就等下一轮。查询失败的（下架、不是游戏）这次启动里不再挑。
+- **定期更新**：网页开着时后台每 60 秒挑 `v_market` 里截止日最旧、不是今天的一款（多数是真值占位的），走一遍和现场查询一样的两步，再写入估算，看板跟着重算。一次只更新一款；有人正在现场查询就等下一轮。现场查询（网页的、定期更新的、MCP 的）同一时刻只跑一个：网页和 MCP 是两个进程，用 `data/live_query.lock` 文件锁排队；只读 MySQL 的查询不排队。查询失败的（下架、不是游戏）这次启动里不再挑。
 - **在线人数有缺月**：`fact_players_monthly` 里一半多的游戏中间缺几个月，接口按月补齐、缺的记空，页面跳过空月画线。
 - **现场查询约 10 秒**：页面每 1.5 秒问一次进度。11-28 重查 Stardew Valley 共约 10 秒：
 
@@ -736,3 +736,17 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 ### 12.4 审核
 
 右上角钥匙登录，登录后首页往上推（滚轮往下、触控板往上滑、PageUp 或点顶上的箭头），分界线升到顶，下半区是审核表。采纳带真值的反馈时先在 MySQL 一个事务里改状态、写 `fact_sales.truth_value`（只写 `(appid, report_date)` 恰好有的那一行），提交后回流：`raw_truth_manual` 同一款同一天替换，CSV 同一款同一天替换那一行、没有就加一行（先写临时文件再改名）。回流成功、失败都在 `etl_log` 记一行（`table_name` 为 `raw_truth_manual`）；回流失败不撤销采纳。来源说明里有链接就当出处链接、整格当原话，没有链接出处记成 `feedback:<编号>`。
+
+### 12.5 MCP
+
+`python -m web.mcp_server` 以 stdio 方式启动一个 MCP 服务（官方 `mcp` 库），给 AI 助手调用，代码在 `src/web/mcp_server.py`，和网页共用 `app.py`、`review.py` 里的函数：
+
+| 工具 | 做什么 |
+| --- | --- |
+| `search(q)` | 按名字或 appid 找游戏，同 `/api/search` |
+| `estimate(appid)` | 一款游戏今天的估计值、80% 区间、置信标签。先查 MySQL 里今天的 `query` 样本；没有就走一遍单款 ETL（9.5）再估，第一次估时写回 `fact_sales.estimate` 和 `fact_estimate` |
+| `estimate_batch(appids)` | 多款：先一次查 MySQL，有今天样本的直接估，缺的依次走单款 ETL |
+| `list_feedback(limit)` | 反馈列表，同 `/api/admin/feedback` |
+| `review_feedback(id, action)` | 采纳或驳回，同 `/api/admin/feedback/<id>`，规则见 12.4 |
+
+本机进程不做登录，能运行它的就有审核权限。单款 ETL 和网页共用 `data/live_query.lock`，同一时刻只跑一个。在 Claude Code 里注册：`claude mcp add steam-sales -- python -m web.mcp_server`（在仓库根目录）。

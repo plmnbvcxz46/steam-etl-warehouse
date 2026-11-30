@@ -1,8 +1,8 @@
 // 背景（镜 1-1 到 1-4）和爬取里不是代码镜的几镜（2-1、2-3、2-4、2-7），画面见 script.md。
 // 镜 1-1：六个销量档的柱子，从各档占多少游戏换成占多少销量。
-// 镜 1-2、1-3：柱子拆成一款一格，销量不公开；2018 真值填红、爬取后换成今天的估计，堆回柱子。
+// 镜 1-2、1-3：柱子拆成一款一格，销量不公开；2018 真值填红，爬取、建模后换成今天的估计，堆回柱子。
 // 镜 1-4：四块连成一条线，再画出单款 ETL、定期、反馈三条回路。
-// 镜 2-1 来源，2-3 三层表，2-4 断点续采，2-7 样本表一行。
+// 镜 2-1 来源，2-3 三层表，2-4 断点续爬，2-7 样本表三行。
 
 let BI = null;      // 动作时刻
 let CELLS = null;   // 镜 1-2、1-3 的格子
@@ -56,9 +56,8 @@ function prepareIntro() {
   b.q = word("1-2", "不公开");
   // 镜 1-3
   b.truth = word("1-3", "真实玩家数");
-  b.train = word("1-3", "训练依据");
   b.crawl = word("1-3", "爬取公开数据");
-  b.today = word("1-3", "今天的销量");
+  b.today = word("1-3", "推广预测");
   b.market = word("1-3", "分析整个市场");
   // 镜 1-4
   b.road = s0("1-4") + 0.3;
@@ -69,31 +68,31 @@ function prepareIntro() {
   b.write = word("1-4", "写回建模数据");
   b.calib = word("1-4", "重新校准");
   // 镜 2-1
-  b.kinds = word("2-1", "分两类");
+  b.kinds = word("2-1", "分为");
   b.salesSrc = word("2-1", "销量数据有");
   b.salesBox = [word("2-1", "2018"), word("2-1", "Gamalytic"), word("2-1", "人工核实")];
   b.pubSrc = word("2-1", "公开数据");
   b.steamApi = word("2-1", "Steam 接口");
   b.third = word("2-1", "第三方");
-  b.pubBox = [b.steamApi, b.steamApi + 0.3, word("2-1", "评测"), b.third, word("2-1", "在线人数")];
+  b.pubBox = [word("2-1", "游戏详情"), word("2-1", "评测相关"), word("2-1", "评测相关") + 0.3, b.third + 0.3, word("2-1", "在线人数")];
   // 镜 2-3
+  b.sqlite = s0("2-3") + 0.3;
   b.raw = word("2-3", "raw 表");
   b.cleaned = word("2-3", "cleaned 表");
   b.sample = word("2-3", "样本表");
-  b.sqlite = word("2-3", "SQLite");
-  b.rebuild = word("2-3", "整表重建");
+  b.train = word("2-3", "模型训练");
+  b.dw = word("2-3", "数仓装载");
   // 镜 2-4
-  b.fill = word("2-4", "全量载入");
-  b.log = word("2-4", "采集日志");
-  b.tx = word("2-4", "同一个事务");
-  b.cut = word("2-4", "中断");
-  b.skip = word("2-4", "跳过");
-  b.resume = word("2-4", "从断点接着采");
-  // 镜 2-7
-  b.row = s0("2-7") + 0.3;
-  b.answer = word("2-7", "答案和特征");
-  b.sets = [word("2-7", "训练集"), word("2-7", "校准集"), word("2-7", "查询是")];
-  b.cutoff = word("2-7", "截止日以前");
+  b.fill = s0("2-4") + 0.4;
+  b.log = word("2-4", "爬取日志");
+  b.cut = word("2-4", "断点");
+  b.skip = word("2-4", "续爬");
+  b.resume = b.skip + 0.5;
+  b.skipLabel = word("2-4", "跳过已爬取");
+  // 镜 2-7：一行的各列依次出来，最后分成训练、校准、查询三行
+  b.row = word("2-7", "快照信息");
+  b.cols = ["appid", "截至日期", "真实玩家数量", "评测统计", "抽样中位时长", "商店信息", "价格历史", "在线人数"].map((w) => word("2-7", w));
+  b.sets = [word("2-7", "训练"), word("2-7", "矫正"), word("2-7", "查询")];
   BI = b;
 }
 
@@ -160,7 +159,7 @@ function drawCells(ctx, t) {
   if (t < BI.split || t >= s1("1-3") + 0.4) return;
   const fly = ramp(t, BI.split, BI.split + 1.6);           // 从柱子飞到格子
   const hollow = ease.inOutCubic(ramp(t, BI.q - 0.1, BI.q + 0.5));  // 填色抽空
-  const sweep = ramp(t, BI.crawl, BI.crawl + 2.2);          // 竖线扫过
+  const sweep = ramp(t, BI.crawl, BI.today);               // 竖线扫过：从“爬取”扫到“推广预测”
   const fall = ramp(t, BI.market - 0.2, BI.market + 1.6);  // 落回柱子
   const merge = ramp(t, BI.market + 1.4, BI.market + 1.9);  // 落定后合成整根
   const exit = exitOf("1-3", t);
@@ -235,22 +234,15 @@ function drawCellText(ctx, t) {
   const right = GRID.x + GRID.cols * GRID.pitch;
   const below = GRID.y + GRID.rows * GRID.pitch + 56;
   const fall = ramp(t, BI.market - 0.3, BI.market);
-  // 镜 1-2：款数滚上去；中间升起“销量”“不公开”
+  // 镜 1-2：款数滚上去；中间升起“销量”
   riseSegs(ctx, numUnit(rolled(FACTS.games, ramp(t, BI.split, BI.split + 1.6)), "款", 40, COLOR.dim), right, below, ramp(t, BI.split, BI.split + 0.3), ramp(t, BI.truth - 0.4, BI.truth), "right");
   const qOut = ramp(t, s1("1-2") - 0.1, s1("1-2") + 0.3);
-  riseSegs(ctx, [disp("销量", 96)], W / 2, H / 2 + 10, ramp(t, BI.q, BI.q + 0.6), qOut, "center");
-  riseSegs(ctx, [cjk("不公开", 40, COLOR.dim)], W / 2, H / 2 + 90, ramp(t, BI.q + 0.3, BI.q + 0.9), qOut, "center");
-  // 镜 1-3：左上“2018 真值”，右下“11716 款”；括线标“训练”；扫过后换成“今天｜估计值”
+  riseSegs(ctx, [disp("销量", 96)], W / 2, H / 2 + 40, ramp(t, BI.q, BI.q + 0.6), qOut, "center");
+  // 镜 1-3：左上“2018 真值”，右下“11716 款”；扫过后换成“今天｜估计值”
   const swap = ramp(t, BI.today, BI.today + 0.3);
   riseSegs(ctx, [num("2018", 30, COLOR.acc), cjk("  真值", 26, COLOR.acc)], GRID.x, GRID.y - 70, ramp(t, BI.truth, BI.truth + 0.4), Math.max(swap, fall));
   riseSegs(ctx, [cjk("今天", 26, COLOR.ink), cjk("｜估计值", 26, COLOR.dim)], GRID.x, GRID.y - 70, ramp(t, BI.today + 0.25, BI.today + 0.6), fall);
   riseSegs(ctx, numUnit(rolled(FACTS.train, ramp(t, BI.truth, BI.truth + 1.4)), "款", 40, COLOR.acc), right, below, ramp(t, BI.truth, BI.truth + 0.3), Math.max(ramp(t, BI.crawl, BI.crawl + 0.3), fall), "right");
-  const br = ease.outQuint(ramp(t, BI.train, BI.train + 0.6)) * (1 - ease.inCubic(ramp(t, BI.crawl - 0.2, BI.crawl + 0.2)));
-  if (br > 0) {
-    const y = GRID.y - 22;
-    growLine(ctx, [[GRID.x, y + 10], [GRID.x, y], [right, y], [right, y + 10]], br, { color: COLOR.acc, width: 2 });
-    riseSegs(ctx, [disp("训练", 30, COLOR.acc)], (GRID.x + right) / 2 + 200, y - 16, br, 0, "center");
-  }
 }
 
 // ---------- 镜 1-4：四块和三条回路 ----------
@@ -283,23 +275,15 @@ function pointOn(points, p) {
   return [lerp(points[i - 1][0], points[i][0], f), lerp(points[i - 1][1], points[i][1], f)];
 }
 
-// 小市场图：画在数仓下面，n 是第几根柱子顶一下
-function miniMarket(ctx, cx, top, p, bump) {
-  const bw = 26;
-  const gap = 8;
-  const x0 = cx - (6 * bw + 5 * gap) / 2;
-  const base = top + 110;
-  ctx.save();
-  ctx.fillStyle = COLOR.ink;
-  ctx.globalAlpha *= 0.82 * p;
-  FACTS.tiers.forEach((tier, i) => {
-    const h = tier.games * 160 * (i === 5 ? 1 + 0.6 * bump : 1) + (i === 5 ? 6 * bump : 0);
-    ctx.fillStyle = i === 5 && bump > 0.05 ? COLOR.acc : COLOR.ink;
-    ctx.fillRect(x0 + i * (bw + gap), base - h, bw, h);
-  });
-  ctx.restore();
-  growLine(ctx, [[x0 - 8, base], [x0 + 6 * bw + 5 * gap + 8, base]], p, { color: COLOR.ink, width: 2 });
-  riseSegs(ctx, [cjk("市场", 20, COLOR.dim)], cx, base + 30, p, 0, "center");
+// 三次贝塞尔曲线上的点：p0 到 p3，p1、p2 是控制点
+function bezierPts(p0, p1, p2, p3, n = 64) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const a = (1 - u) ** 3, b = 3 * (1 - u) ** 2 * u, c = 3 * (1 - u) * u ** 2, d = u ** 3;
+    pts.push([a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]]);
+  }
+  return pts;
 }
 
 function drawRoadmap(ctx, t) {
@@ -317,11 +301,6 @@ function drawLoop(ctx, t, b, lit) {
     riseSegs(ctx, [disp(nd.name, 50)], nd.x, NODE_Y, p, 0, "center");
     if (i > 0) growArrow(ctx, [[NODES[i - 1].x + 120, NODE_Y - 16], [nd.x - 120, NODE_Y - 16]], ramp(t, at - 0.2, at + 0.3), { color: COLOR.dim, width: 2 });
   });
-  // 小市场图：从画面中间缩下来，落到数仓下面
-  const mp = ease.outQuint(ramp(t, b.road + 0.8, b.road + 1.4));
-  const bump = kick(t, b.update) * 1;
-  miniMarket(ctx, NODES[2].x, NODE_Y + 50, mp, bump);
-
   // ① 单款 ETL：查询上方一条弧线回到爬取，朱红点走一圈
   const up = arcPts(NODES[3].x, NODES[0].x, NODE_Y - 110, -150);
   const arcP = ramp(t, b.etl - 0.1, b.etl + 0.9);
@@ -339,11 +318,11 @@ function drawLoop(ctx, t, b, lit) {
     ctx.arc(x, y, 11, 0, Math.PI * 2);
     ctx.fill();
   }
-  // ② 定期：数仓下方一条灰弧绕回爬取
-  const down = [[NODES[2].x - 140, NODE_Y + 90], ...arcPts(NODES[2].x - 140, NODES[0].x, NODE_Y + 90, 330).slice(1), [NODES[0].x, NODE_Y + 40]];
+  // ② 定期：从数仓正下方往下，一道平滑的 U 形弧绕回爬取，两端都是竖直进出，不折角
+  const down = bezierPts([NODES[2].x, NODE_Y + 45], [NODES[2].x, NODE_Y + 540], [NODES[0].x, NODE_Y + 540], [NODES[0].x, NODE_Y + 45]);
   const periodColor = lit > 1 ? COLOR.acc : COLOR.dim;
   growArrow(ctx, down, ramp(t, b.period - 0.1, b.period + 1.0), { color: periodColor, width: lit > 1 ? 3 : 2.5 });
-  riseSegs(ctx, [disp("定期", 28, periodColor)], (NODES[0].x + NODES[2].x) / 2 - 60, NODE_Y + 400, ramp(t, b.period + 0.4, b.period + 0.8), 0, "center");
+  riseSegs(ctx, [disp("定期", 28, periodColor)], (NODES[0].x + NODES[2].x) / 2, NODE_Y + 480, ramp(t, b.period + 0.4, b.period + 0.8), 0, "center");
   // ③ 反馈：查询下面伸出朱红线，经过核实框，落到建模数据框
   const fbLine = [[NODES[3].x, NODE_Y + 40], [NODES[3].x, FB.y], [FB.data + 120, FB.y]];
   growArrow(ctx, fbLine, ramp(t, b.fb, b.write + 0.3), { color: COLOR.acc, width: 3 });
@@ -445,10 +424,9 @@ function drawLayers(ctx, t) {
       const drop = ease.outQuint(ramp(t, at - 0.1, at + 0.5));
       if (drop <= 0) return;
       const yy = y - (1 - drop) * 80;
-      const flash = kick(t, BI.rebuild + 0.4 + i * 0.4) * (i > 0 ? 1 : 0);
       ctx.save();
       ctx.globalAlpha *= drop;
-      ctx.fillStyle = flash > 0.05 ? COLOR.accFill : COLOR.bgTop;
+      ctx.fillStyle = COLOR.bgTop;
       ctx.fillRect(LAYER.x, yy, LAYER.w, LAYER.h);
       ctx.restore();
       growBox(ctx, LAYER.x, yy, LAYER.w, LAYER.h, drop, { color: i === 2 ? COLOR.acc : COLOR.ink, width: 2 });
@@ -465,9 +443,9 @@ function drawLayers(ctx, t) {
         }
         ctx.globalAlpha = 1;
       }
-      // 整表重建：上一层到下一层的箭头
+      // 上一层到这一层的箭头，跟着这一层落下
       if (i > 0) {
-        const p = ramp(t, BI.rebuild + (i - 1) * 0.4, BI.rebuild + 0.4 + (i - 1) * 0.4);
+        const p = ramp(t, at - 0.3, at + 0.2);
         growArrow(ctx, [[W / 2, yy - LAYER.gap + 8], [W / 2, yy - 8]], p, { color: COLOR.acc, width: 3 });
       }
     });
@@ -477,10 +455,16 @@ function drawLayers(ctx, t) {
     const h = 3 * LAYER.h + 2 * LAYER.gap + 100;
     growBox(ctx, LAYER.x - 50, top, LAYER.w + 100, h, p, { color: COLOR.dim, width: 2 });
     riseSegs(ctx, [disp("SQLite", 34, COLOR.dim)], LAYER.x - 70, top + 40, ramp(t, BI.sqlite, BI.sqlite + 0.4), 0, "right");
+    // 样本表供后面两块用：建模预测、数仓
+    const outs = [["03", "建模预测", BI.train, W / 2 - 300], ["04", "数仓", BI.dw, W / 2 + 300]];
+    for (const [no, name, at, x] of outs) {
+      growArrow(ctx, [[W / 2, top + h], [W / 2, top + h + 30], [x, top + h + 30], [x, top + h + 70]], ramp(t, at - 0.2, at + 0.4), { color: COLOR.acc, width: 3 });
+      riseSegs(ctx, [num(no, 30, COLOR.dim), disp("  " + name, 34)], x, top + h + 130, ramp(t, at + 0.1, at + 0.5), 0, "center");
+    }
   });
 }
 
-// ---------- 镜 2-4：raw 全量写入、采集日志、断点续采 ----------
+// ---------- 镜 2-4：raw 全量保留、爬取日志、断点续爬 ----------
 
 const RUN = { x: 300, w: 1240, n: 24, y: 330, rawY: 520, logY: 680, cut: 13 };
 const RUN_GREY = { 6: "DLC", 15: "原声带" };
@@ -495,7 +479,7 @@ function drawResume(ctx, t) {
     const run2 = (i) => BI.resume + (i - RUN.cut) * 0.12;
     riseSegs(ctx, [cjk("请求", 26, COLOR.dim)], RUN.x - 30, RUN.y + cell / 2 + 9, ramp(t, BI.fill - 0.3, BI.fill), 0, "right");
     riseSegs(ctx, [mono("raw", 28, COLOR.ink, 600)], RUN.x - 30, RUN.rawY + 20, ramp(t, BI.fill, BI.fill + 0.3), 0, "right");
-    riseSegs(ctx, [cjk("采集日志", 26)], RUN.x - 30, RUN.logY + 20, ramp(t, BI.log, BI.log + 0.3), 0, "right");
+    riseSegs(ctx, [cjk("爬取日志", 26)], RUN.x - 30, RUN.logY + 20, ramp(t, BI.log, BI.log + 0.3), 0, "right");
     for (let i = 0; i < RUN.n; i++) {
       const x = RUN.x + i * pitch;
       const grey = RUN_GREY[i];
@@ -529,79 +513,66 @@ function drawResume(ctx, t) {
         ctx.restore();
       }
     }
-    // 事务：当前这一格的两笔外面框一个框
-    const tx = ramp(t, BI.tx, BI.tx + 0.4) * (1 - ramp(t, BI.cut - 0.3, BI.cut));
-    if (tx > 0) {
-      const i = Math.min(RUN.cut - 1, Math.max(0, Math.floor((BI.tx - BI.fill - 0.2) / ((BI.cut - BI.fill - 0.4) / RUN.cut))));
-      const x = RUN.x + i * pitch - 8;
-      growBox(ctx, x, RUN.rawY - 14, cell + 16, RUN.logY - RUN.rawY + 54, tx, { color: COLOR.acc, width: 3 });
-      riseSegs(ctx, [disp("事务", 28, COLOR.acc)], x + cell / 2 + 8, RUN.logY + 90, tx, 0, "center");
+    // 跳过：断点前已有结局的请求
+    const sk = ramp(t, BI.skipLabel, BI.skipLabel + 0.4);
+    if (sk > 0) {
+      const x1 = RUN.x + RUN.cut * pitch - 10;
+      growLine(ctx, [[RUN.x, RUN.y - 24], [RUN.x, RUN.y - 36], [x1, RUN.y - 36], [x1, RUN.y - 24]], ease.outQuint(sk), { color: COLOR.acc, width: 2 });
+      riseSegs(ctx, [disp("跳过", 28, COLOR.acc)], (RUN.x + x1) / 2, RUN.y - 52, sk, 0, "center");
     }
     // 中断：断点处朱红一刀
     const cut = ramp(t, BI.cut, BI.cut + 0.25);
     if (cut > 0) {
       const x = RUN.x + RUN.cut * pitch - 5;
       growLine(ctx, [[x + 14, RUN.y - 40], [x - 14, RUN.logY + 50]], ease.outQuint(cut), { color: COLOR.acc, width: 5 });
-      riseSegs(ctx, [disp("中断", 28, COLOR.acc)], x, RUN.y - 54, cut, 0, "center");
+      riseSegs(ctx, [disp("中断", 28, COLOR.acc)], x, RUN.logY + 90, cut, 0, "center");
     }
     riseSegs(ctx, numUnit(rolled(FACTS.requests, ramp(t, BI.resume + 0.8, BI.resume + 2.0)), "次", 48, COLOR.acc), RUN.x + RUN.w, RUN.logY + 150, ramp(t, BI.resume + 0.8, BI.resume + 1.2), 0, "right");
   });
 }
 
-// ---------- 镜 2-7：样本表一行 ----------
+// ---------- 镜 2-7：样本表，拿 Stardew Valley 举例 ----------
 
-const ROW = { x: 360, y: 300, cell: 100, h: 72, n: 10 };
+// 2026-11-30 查 steam.db 的 cleaned_samples（appid 413150）得到：
+// 截止日、答案、评测数、评测者时长中位数（小时）、游戏年龄（年）、截止日原价、截止日前在线总小时
+const SAMPLE_COLS = ["appid", "截止日", "真实玩家数", "评测数", "时长中位数", "游戏年龄", "截止日原价", "在线小时"];
+const SAMPLE_ROWS = [
+  ["训练", ["413150", "2018-07-01", "4913541", "86526", "60.3 小时", "2.34 年", "14.99", "2.28 亿"]],
+  ["校准", ["413150", "2022-05-15", "13000000", "438541", "42.0 小时", "6.21 年", "14.99", "9.23 亿"]],
+  ["查询", ["413150", "2026-11-29", "—", "1054492", "60.1 小时", "10.76 年", "14.99", "29.88 亿"]],
+];
+const SROW = { x0: 270, colW: 196, headY: 420, y0: 510, step: 110 };
 
 function drawSampleRow(ctx, t) {
   if (!visible("2-7", t)) return;
   withExit(ctx, exitOf("2-7", t), () => {
     const a = BI.row;
-    riseSegs(ctx, [cjk("一款游戏 × 一个截止日", 26, COLOR.dim)], ROW.x, ROW.y - 30, ramp(t, a, a + 0.4));
-    for (let i = 0; i < ROW.n; i++) {
-      const p = ramp(t, a + 0.1 + i * 0.06, a + 0.5 + i * 0.06);
-      const x = ROW.x + i * (ROW.cell + 8);
-      const ans = i === 0;
-      if (ans && t >= BI.answer) {
-        ctx.fillStyle = COLOR.accFill;
-        ctx.fillRect(x, ROW.y, ROW.cell, ROW.h);
-      }
-      growBox(ctx, x, ROW.y, ROW.cell, ROW.h, p, { color: ans && t >= BI.answer ? COLOR.acc : COLOR.ink, width: ans ? 3 : 2 });
-    }
-    riseSegs(ctx, [disp("答案", 28, COLOR.acc)], ROW.x + ROW.cell / 2, ROW.y + ROW.h + 44, ramp(t, BI.answer, BI.answer + 0.4), 0, "center");
-    const fx0 = ROW.x + ROW.cell + 8;
-    const fx1 = ROW.x + ROW.n * (ROW.cell + 8) - 8;
-    const fp = ease.outQuint(ramp(t, BI.answer + 0.3, BI.answer + 0.8));
-    if (fp > 0) growLine(ctx, [[fx0, ROW.y + ROW.h + 14], [fx0, ROW.y + ROW.h + 24], [fx1, ROW.y + ROW.h + 24], [fx1, ROW.y + ROW.h + 14]], fp, { color: COLOR.dim, width: 2 });
-    riseSegs(ctx, [disp("特征", 28)], (fx0 + fx1) / 2, ROW.y + ROW.h + 64, ramp(t, BI.answer + 0.4, BI.answer + 0.8), 0, "center");
-    // 三组截止日
-    const sets = [["训练", "2018-07-01"], ["校准", "公布日"], ["查询", "查询日"]];
-    sets.forEach(([name, date], i) => {
-      const at = BI.sets[i];
-      const x = ROW.x + i * 380;
-      riseSegs(ctx, [disp(name, 34, i === 0 ? COLOR.ink : COLOR.ink)], x, 540, ramp(t, at, at + 0.4));
-      riseSegs(ctx, [date.startsWith("2") ? num(date, 30, COLOR.dim, 500) : cjk(date, 28, COLOR.dim)], x + 90, 540, ramp(t, at + 0.1, at + 0.5));
+    riseSegs(ctx, [disp("Stardew Valley", 34)], SROW.x0, 300, ramp(t, a, a + 0.4));
+    riseSegs(ctx, [cjk("一款游戏 × 一个截止日", 24, COLOR.dim)], SROW.x0 + 290, 300, ramp(t, a + 0.15, a + 0.55));
+    // 表头下面一道横线；每列念到时，表头和第一行的值一起出来
+    growLine(ctx, [[SROW.x0 - 170, SROW.headY + 26], [SROW.x0 + SAMPLE_COLS.length * SROW.colW - 40, SROW.headY + 26]], ease.outQuint(ramp(t, a + 0.2, a + 0.9)), { color: COLOR.line, width: 2 });
+    SAMPLE_COLS.forEach((name, c) => {
+      const at = BI.cols[c];
+      const answer = c === 2;
+      const x = SROW.x0 + c * SROW.colW;
+      riseSegs(ctx, [cjk(name, 22, answer ? COLOR.acc : COLOR.dim)], x, SROW.headY, ramp(t, at, at + 0.4));
+      SAMPLE_ROWS.forEach(([, vals], r) => {
+        // 第一行跟着列出来，后两行念到校准、查询时整行出来
+        const rowAt = r === 0 ? at + 0.1 : Math.max(at, BI.sets[r]) + c * 0.05;
+        const v = vals[c];
+        const color = answer ? (v === "—" ? COLOR.dim : COLOR.acc) : COLOR.ink;
+        const seg = /^[0-9.—-]+$/.test(v) ? num(v, 26, color) : num(v.split(" ")[0], 26, color);
+        const unit = v.includes(" ") ? [cjk(" " + v.split(" ")[1], 18, COLOR.dim)] : [];
+        riseSegs(ctx, [seg, ...unit], x, SROW.y0 + r * SROW.step, ramp(t, rowAt, rowAt + 0.4));
+      });
     });
-    // 截止日：一条时间轴，竖线右边的评测、价格压灰
-    const ax0 = ROW.x;
-    const ax1 = fx1;
-    const ay = 760;
-    const cx = lerp(ax0, ax1, 0.62);
-    const cp = ramp(t, BI.cutoff - 0.3, BI.cutoff + 0.3);
-    growLine(ctx, [[ax0, ay], [ax1, ay]], ease.outQuint(cp), { color: COLOR.ink, width: 2 });
-    const grey = ease.inOutCubic(ramp(t, BI.cutoff + 0.4, BI.cutoff + 1.0));
-    const rand = seededRandom(5);
-    for (let i = 0; i < 46; i++) {
-      const x = lerp(ax0 + 10, ax1 - 10, i / 45);
-      const h = 14 + rand() * 34;
-      const p = ramp(cp, i / 46, i / 46 + 0.1);
-      if (p <= 0) continue;
-      ctx.fillStyle = x > cx ? COLOR.dim : COLOR.ink;
-      ctx.globalAlpha = (x > cx ? lerp(0.7, 0.2, grey) : 0.7) * p;
-      ctx.fillRect(x - 4, ay - h - 6, 8, h);
-    }
-    ctx.globalAlpha = 1;
-    growLine(ctx, [[cx, ay + 30], [cx, ay - 90]], ease.outQuint(ramp(t, BI.cutoff, BI.cutoff + 0.4)), { color: COLOR.acc, width: 3 });
-    riseSegs(ctx, [disp("截止日", 28, COLOR.acc)], cx, ay + 70, ramp(t, BI.cutoff + 0.1, BI.cutoff + 0.5), 0, "center");
+    // 行首：三组
+    BI.sets.forEach((at, r) => {
+      riseSegs(ctx, [disp(SAMPLE_ROWS[r][0], 30)], SROW.x0 - 170, SROW.y0 + r * SROW.step, ramp(t, at, at + 0.4));
+    });
+    // 答案一列框起来
+    const box = ramp(t, BI.cols[2] + 0.2, BI.cols[2] + 0.7);
+    growBox(ctx, SROW.x0 + 2 * SROW.colW - 18, SROW.headY - 44, SROW.colW - 10, 80 + 3 * SROW.step, box, { color: COLOR.acc, width: 2 });
   });
 }
 

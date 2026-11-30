@@ -13,6 +13,7 @@ venv/
 # 数据库
 data/steam.db
 data/steam.db-*
+data/live_query.lock
 data/models/
 
 # 日志可由 pipeline 重新生成，不入 git

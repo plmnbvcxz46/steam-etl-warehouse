@@ -66,14 +66,15 @@ const RATE = 4.2;  // 估算用：每秒念几个“字”，约每分钟 250 �
 // 片头：镜 1-1 标题卡之前先出 3 秒片名（film.js 的 drawChapter）；每块第一镜开头 2 秒是标题卡
 const OPENING = 3.0;
 const LEAD = {
-  "1-1": 2.6 + OPENING, "2-1": 2.3, "4-1": 2.4, "5-1": 2.8, "5-3": 0.8, "5-5": 0.6,
+  "1-1": 2.6 + OPENING, "2-1": 2.3, "4-1": 2.4, "5-1": 2.8, "5-2": 0.7, "5-3": 0.7, "5-5": 0.6, "5-6": 0.7,
   "3-1": 2.7, "3-2": 1.1, "3-4": 0.7, "3-5": 0.8, "3-6": 0.5, "3-7": 0.6, "3-10": 1.0, "3-13": 0.9, "3-14": 0.9,
   "3-16": 0.8, "3-17": 0.8, "3-18": 1.1, "3-22": 0.7, "3-23": 0.8, "3-24": 0.9,
 };   // 开口前
 const EXTRA = {
   "1-1": 1.4, "1-2": 1.4, "1-3": 2.0, "1-4": 2.4, "2-1": 1.6, "2-3": 1.6, "2-4": 1.6, "2-7": 1.6,
   "4-1": 1.4, "4-2": 2.0, "4-6": 1.8, "4-7": 2.0, "4-8": 2.0,
-  "5-1": 1.5, "5-3": 1.0, "5-4": 3.0, "5-5": 4.0, "5-6": 5.5,   // 镜 5-6 念完后出片尾一行
+  // 第五块衔接处不留长空：念完后 1 秒左右就切下一镜（录屏的动作都在念的时候做完）
+  "5-1": 0.9, "5-2": 1.0, "5-3": 1.0, "5-4": 1.0, "5-5": 1.2, "5-6": 1.0, "5-7": 5.5,   // 镜 5-7 念完后出片尾一行
   "3-1": 1.6, "3-5": 0.6, "3-6": 1.4, "3-7": 1.0, "3-8": 0.6, "3-9": 1.6, "3-10": 1.0, "3-11": 1.4, "3-12": 1.6, "3-14": 0.9,
   "3-15": 6.8, "3-16": 1.8, "3-17": 1.8, "3-19": 0.5, "3-20": 0.6, "3-21": 0.8, "3-22": 2.0, "3-23": 1.4, "3-24": 1.6,
 };  // 念完后
@@ -139,7 +140,11 @@ function readStoryboard(shots, voiceDir) {
       const path = join(voiceDir, `${stemOf(shot)}.json`);
       if (!existsSync(path)) throw new Error(`镜 ${shot.id} 还没有配音：先跑 voice.py`);
       const v = JSON.parse(readFileSync(path, "utf8"));
-      if (v.text !== shot.voice) throw new Error(`镜 ${shot.id} 的旁白改过了，配音是旧的：重跑 voice.py`);
+      // 这次不录的镜改了旁白还没重配：按旧配音的字排时间，它的旧录像照样能复用，前后镜的时刻也对得上
+      if (v.text !== shot.voice) {
+        if (pick(shot, SPEC)) throw new Error(`镜 ${shot.id} 的旁白改过了，配音是旧的：重跑 voice.py`);
+        shot.voice = v.text;
+      }
       shot.audio = { path: path.replace(/\.json$/, ".wav"), at: lead - v.voiced_start };  // 音频第 0 秒在镜内的时刻
       shot.times = v.times.map((t) => start + shot.audio.at + t);
     } else {
@@ -157,7 +162,7 @@ function readStoryboard(shots, voiceDir) {
   return shots;
 }
 
-// 一镜的旁白切成几句字幕，一次显示一句：先按逗号、句号切成小句（配音里插了停顿的地方一定断开），
+// 一镜的旁白切成几句字幕，一次显示一句：先按逗号、句号切成小句（句号、分号和配音里插了停顿的地方一定断开），
 // 再把相邻的小句拼起来，每句不超过 MAX_CHARS 个字。每句在念到它的第一个字时出现
 const MAX_CHARS = 24;
 function splitSubtitles(shot) {
@@ -167,7 +172,8 @@ function splitSubtitles(shot) {
     const last = lines[lines.length - 1];
     // 前一小句念完到这一小句开口隔了 1 秒以上（voice.py 插的停顿）：另起一句，两张图的话不挂在同一行
     const paused = p.index > 0 && shot.times[p.index] - shot.times[p.index - 1] > 1.0;
-    if (last && !paused && (last.text + p.text).length <= MAX_CHARS) last.text += p.text;
+    const ended = last && /[。；]$/.test(last.text);
+    if (last && !paused && !ended && (last.text + p.text).length <= MAX_CHARS) last.text += p.text;
     else lines.push({ ...p });
   }
   const shotEnd = shot.start + shot.secs;

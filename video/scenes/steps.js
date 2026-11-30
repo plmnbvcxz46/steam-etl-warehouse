@@ -60,8 +60,11 @@ const FB_PRICE = [
   { pic: "price-41", kind: "click", x: 662, y: 1056 },        // 打开做好的价格档组件
 ];
 const FB_PRICE_END = "price-chart";   // 最后一下之后的画面：做好的价格档组件
-// 念到哪个词时做到第几步（下标是 FB_PRICE 里的位置），两个词之间的步骤平均排开
-const FB_PRICE_CUES = [[0, "价格档在"], [4, "其他表添加列"], [14, "新增赋值列"], [22, "最后过滤"], [31, "组件里选"], [42, "十到二十美元", -1.2]];
+// 前 4 步（选 v_market）排在念到“连上”之前；从“连上”起按每种操作要的时间一步步往后排，
+// 旁白在“再分档。”后面空着（voice.py 的 PAUSES），等最后一步打开做好的组件，再念“十到二十美元”
+const FB_PRICE_LINK = "连上";
+const FB_PRICE_RESULT = "十到二十美元";
+const FB_PRICE_GAP = { click: 0.45, type: 1.2, ime: 1.3, drag: 1.5 };  // 和前一步隔多久
 // 右栏：自助数据集几步和组件，做到第几步时亮
 const FB_PRICE_STEPS = [[0, "选数据", "v_market"], [4, "其他表添加列", "截止日原价"], [14, "新增赋值列", "七个价格档"], [22, "过滤", "去掉没有原价的"], [31, "散点图", "中位数 × 总销量 × 游戏数"]];
 const FB_PRICE_MARKS = [{ word: "十到二十美元", ring: [1473, 345, 46] }, { word: "六十美元以上", ring: [1765, 822, 34] }];
@@ -74,7 +77,7 @@ const FB_FILTER = [250, 142, 640, 46];
 const FB_FILTER_VIEW = [200, 90, 1100, 618.75];
 const FB_TAG = {
   pics: ["tag-1", "tag-2", "tag-3", "tag-4", "tag-5"], chart: "tag-chart",
-  clicks: ["自助数据集", "左右合并", "过滤留下", "新增汇总列", "再新增一列"], tab: "组件里选",
+  clicks: ["标签同样", "连表", "前五个标签", "销量在标签", "关系"], tab: "部分特征",
   news: [null, [1435, 351, 305, 655], FB_FILTER, [1604, 351, 136, 655], [1625, 351, 120, 655]],
   tabAt: [819, 1056],
   marks: [{ word: "多人", rect: [500, 248, 303, 277] }, { word: "开放世界", rect: [805, 415, 211, 137] }, { word: "独立游戏", rect: [805, 553, 211, 137] }],
@@ -100,17 +103,14 @@ function prepareSteps() {
   // 4-7：每一步的时刻（这一步点下、松开或打完字的时刻）
   for (const a of FB_PRICE) if (a.pic) fbImage(a.pic);
   fbImage(FB_PRICE_END);
-  const anchors = FB_PRICE_CUES.map(([i, w, d]) => [i, word("4-7", w) + (d ?? 0)]);
-  anchors[0][1] = Math.max(anchors[0][1], s0("4-7") + 0.9);
+  const first = s0("4-7") + 0.9;
+  const link = word("4-7", FB_PRICE_LINK);
   const at = [];
-  for (let k = 0; k + 1 < anchors.length; k++) {
-    const [i0, t0] = anchors[k];
-    const [i1, t1] = anchors[k + 1];
-    const end = t1 - 0.9;  // 这一段最后一步离下一段第一步留 0.9 秒
-    for (let i = i0; i < i1; i++) at[i] = i1 - i0 > 1 ? lerp(t0, end, (i - i0) / (i1 - i0 - 1)) : t0;
-  }
-  at[FB_PRICE.length - 1] = anchors[anchors.length - 1][1];
-  // 打字、拖动要的时间长一点：和后一步至少隔 1.1 秒
+  for (let i = 0; i < 4; i++) at[i] = lerp(first, link - FB_PRICE_GAP.click, i / 3);
+  at[4] = link;
+  for (let i = 5; i < FB_PRICE.length; i++) at[i] = at[i - 1] + FB_PRICE_GAP[FB_PRICE[i].kind];
+  const room = word("4-7", FB_PRICE_RESULT) - 1.2 - at[FB_PRICE.length - 1];
+  if (room < 0) throw new Error(`镜 4-7 的操作还差 ${(-room).toFixed(1)} 秒做完：加长 voice.py 里 PAUSES 的停顿`);
   BF["4-7"] = { at, marks: FB_PRICE_MARKS.map((m) => word("4-7", m.word)), t0: s0("4-7") + 0.3 };
 
   // 4-8

@@ -1,6 +1,6 @@
-// 查询（镜 5-1、5-3 到 5-6；5-2 是代码镜，在 code.js）：网页录屏（record.mjs 录的 query_raw.mp4）贴在左边的框里，
-// 合成时由 ffmpeg 叠上去；这里画纸面、框和右栏。右栏跟着旁白：搜索来源、ETL 五步、结果、反馈回流、市场款数。
-// 结果页的数字是 2026-11-28 现场查询光与影：33号远征队（1903340）得到的。
+// 查询（镜 5-1、5-4、5-5、5-7；5-2、5-3、5-6 是代码镜，在 code.js）：网页录屏（record.mjs 录的 query_raw.mp4）贴在左边的框里，
+// 合成时由 ffmpeg 叠上去；这里画纸面、框和右栏。右栏跟着旁白：搜索来源、结果和分页、反馈回流、市场款数。
+// 结果页的数字是录网页时现场查询博德之门3（1086940）得到的（rec_shots.json 的 result）。
 
 const REC = { x: 70, y: 96, w: 1440, h: 810 };  // 录屏贴在这里（1536×864 缩到 0.9375）
 const QCOL = 1580;                               // 右栏
@@ -10,25 +10,24 @@ function prepareQuery() {
   const b = {};
   b.s1 = s0("5-1") + CARD_SECS;
   b.steam = word("5-1", "Steam 商店");
-  b.name = word("5-1", "中文名");
+  b.name = word("5-1", "中英文");
   b.appid = word("5-1", "appid");
-  const etl = word("5-3", "ETL");
-  b.steps = [word("5-3", "还没有"), etl, etl + 0.5, etl + 1.0, word("5-3", "市场总览图")];
   b.est = word("5-4", "估计销量");
   b.range = word("5-4", "80% 区间");
   b.label = word("5-4", "置信标签");
-  b.write = word("5-4", "写回数仓");
+  b.pages = ["历史页", "模型页", "销量页"].map((w) => word("5-4", w));
   b.fb = word("5-5", "提交反馈");
   b.adopt = word("5-5", "核实后采纳");
   b.back = word("5-5", "写回建模数据");
   b.calib = word("5-5", "重新校准");
-  b.board = word("5-6", "进入市场看板");
-  b.period = word("5-6", "定期");
-  b.loop = word("5-6", "闭合的回路");
+  b.board = word("5-7", "进入市场看板");
+  // 念到“从采集”时回到回路图：转场从这一刻起，回路依次画出（period 是“定期”那条弧亮起的时刻）
+  b.period = word("5-7", "从采集") + 1.6;
+  b.loop = word("5-7", "闭合的回路");
   // 片尾一行：念完、字幕收掉以后
-  const last = shot("5-6");
+  const last = shot("5-7");
   b.summary = last.times[last.times.length - 1] + 0.8;
-  // 镜 5-6 念到“定期”时回到镜 1-4 的回路图：四个节点、三条回路很快依次画出
+  // 镜 5-7 回到镜 1-4 的回路图：四个节点、三条回路很快依次画出
   const r = b.period - 1.4;
   b.loopBeats = { road: r, etl: r + 0.5, update: r + 1.2, period: b.period, fb: b.period + 0.3, write: b.period + 0.6, calib: b.period + 0.9 };
   BQ = b;
@@ -40,12 +39,12 @@ function qLine(ctx, t, at, y, segs, label, gap = 46) {
   riseSegs(ctx, segs, QCOL, y, ramp(t, at, at + 0.4));
 }
 
-// 录屏的几镜：5-1、5-3 到 5-6（5-2 是代码镜，录屏在那里切开）
-const REC_SHOTS = ["5-1", "5-3", "5-4", "5-5", "5-6"];
+// 录屏的几镜：5-1、5-4、5-5、5-7（5-2、5-3、5-6 是代码镜，录屏在那里切开）
+const REC_SHOTS = ["5-1", "5-4", "5-5", "5-7"];
 
 function drawQuery(ctx, chart, t) {
   if (t < s0("5-1")) return;
-  // 录屏的框：细线，录屏盖在框里；镜 5-6 回到回路图时收走
+  // 录屏的框：细线，录屏盖在框里；镜 5-7 回到回路图时收走
   const onRec = REC_SHOTS.some((id) => t >= s0(id) && t < s1(id)) && t < BQ.period - 1.6;
   const frame = ramp(t, BQ.s1 - 0.3, BQ.s1 + 0.3) * (onRec ? 1 : 0);
   if (frame > 0) {
@@ -67,29 +66,7 @@ function drawQuery(ctx, chart, t) {
       qLine(ctx, t, BQ.appid, 530, [num("appid", 28)]);
     });
   }
-  // 镜 5-3：单款 ETL 五步，念到哪步哪步亮，前面的变灰
-  if (visible("5-3", t)) {
-    withExit(ctx, exitOf("5-3", t), () => {
-      const names = ["查数仓", "采集", "清洗", "装载", "估算"];
-      const tags = ["MySQL", "5 路联网", "只这一款", "只这一款", "冻结模型"];  // 估算完写回数仓，市场总览图跟着更新
-      names.forEach((nm, i) => {
-        const at = BQ.steps[i];
-        const y = 300 + i * 96;
-        const on = i + 1 < names.length ? 1 - ramp(t, BQ.steps[i + 1], BQ.steps[i + 1] + 0.3) : 1;
-        const color = t >= at ? (on > 0.5 ? COLOR.acc : COLOR.ink) : COLOR.line;
-        riseSegs(ctx, [num(`${i + 1}`, 24, color), disp("  " + nm, 34, color)], QCOL, y, ramp(t, s0("5-3") + 0.1 + i * 0.06, s0("5-3") + 0.5 + i * 0.06));
-        riseSegs(ctx, [cjk(tags[i], 18, COLOR.dim)], QCOL + 44, y + 32, ramp(t, at, at + 0.35));
-      });
-      // 现场查询实际用了几秒；等待被快进过的话写上倍数
-      const rec = STORY.rec || {};
-      if (rec.query_secs) {
-        const at = BQ.steps[1];
-        riseSegs(ctx, [cjk("现场 ", 20, COLOR.dim), num(String(rec.query_secs), 30), cjk(" 秒", 20, COLOR.dim)], QCOL, 820, ramp(t, at, at + 0.4));
-        if (rec.fast > 1) riseSegs(ctx, [cjk("快进 ×" + rec.fast, 20, COLOR.acc)], QCOL, 856, ramp(t, at + 0.1, at + 0.5));
-      }
-    });
-  }
-  // 镜 5-4：结果，写回数仓的两张表
+  // 镜 5-4：结果，下面一行是念到的分页
   if (visible("5-4", t)) {
     withExit(ctx, exitOf("5-4", t), () => {
       // 录网页时这次查询的实际结果（record.mjs 记在 rec_shots.json 的 result 里），按万取整
@@ -98,8 +75,11 @@ function drawQuery(ctx, chart, t) {
       qLine(ctx, t, BQ.est, 380, numUnit(wan(res.units), "万份", 64, COLOR.acc), "估计销量", 72);
       qLine(ctx, t, BQ.range, 520, [num(`${wan(res.low)}–${wan(res.high)}`, 34), disp(" 万", 18)], "80% 区间");
       qLine(ctx, t, BQ.label, 660, [disp(res.label, 40)], "置信");
-      qLine(ctx, t, BQ.write, 790, [mono("fact_sales", 22)], "写回数仓");
-      riseSegs(ctx, [mono("fact_estimate", 22)], QCOL, 830, ramp(t, BQ.write + 0.2, BQ.write + 0.6));
+      ["历史", "模型", "销量"].forEach((nm, i) => {
+        const at = BQ.pages[i];
+        const on = t >= at && (i + 1 === BQ.pages.length || t < BQ.pages[i + 1]);
+        riseSegs(ctx, [disp(nm, 30, on ? COLOR.acc : COLOR.ink)], QCOL + i * 96, 790, ramp(t, at, at + 0.4));
+      });
     });
   }
   // 镜 5-5：反馈 → 真值 → 校准
@@ -114,8 +94,8 @@ function drawQuery(ctx, chart, t) {
       riseSegs(ctx, [disp("校准", 34, COLOR.acc)], QCOL, 770, ramp(t, BQ.calib, BQ.calib + 0.4));
     });
   }
-  // 镜 5-6：市场款数加一；念到“定期”回到镜 1-4 的回路图，念到“闭合的回路”整张图顶一下
-  if (visible("5-6", t)) {
+  // 镜 5-7：市场款数加一；念到“定期”回到镜 1-4 的回路图，念到“闭合的回路”整张图顶一下
+  if (visible("5-7", t)) {
     const board = STORY.rec.board ?? { before: 0, after: 0 };  // 还没录网页时
     const toLoop = ramp(t, BQ.period - 1.6, BQ.period - 1.2);
     withExit(ctx, toLoop, () => {
@@ -140,4 +120,4 @@ function drawQuery(ctx, chart, t) {
   }
 }
 
-PARTS.push({ first: "5-1", last: "5-6", prepare: prepareQuery, draw: drawQuery });
+PARTS.push({ first: "5-1", last: "5-7", prepare: prepareQuery, draw: drawQuery });

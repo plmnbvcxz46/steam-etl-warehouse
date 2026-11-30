@@ -1042,20 +1042,20 @@ let hits = [], searchSeq = 0, searchTimer = null;
 async function runSearch() {
   const s = q.value.trim(), seq = ++searchSeq;
   if (!s) { hits = []; renderList(); return; }
-  /* 先出数仓里的（快），再带 steam=1 补上 Steam 搜到的（要等一两秒） */
+  /* 先出数仓里的（快，只有英文名），再带 steam=1 补上 Steam 搜到的、配上中文名（要等一两秒） */
   for (const more of ['', '&steam=1']) {
     try {
       const r = await fetch('/api/search?q=' + encodeURIComponent(s) + more);
       const data = r.ok ? await r.json() : [];
       if (seq !== searchSeq) return;
-      if (data.length > hits.length || !more) { hits = data; renderList(); }
-      if (data.length >= 10 || /^\d+$/.test(s)) return;
+      if (data.length >= hits.length || !more) { hits = data; renderList(); }
+      if (/^\d+$/.test(s)) return;
     } catch (err) { /* 搜不到就不出候选，回车时按 appid 处理 */ }
   }
 }
 function renderList() {
   list.innerHTML = hits.map((g, i) =>
-    `<li style="--d:${i}"><button type="button" class="cand" data-id="${g.id}"><span class="cn">${esc(g.n)}</span><span class="ci">${g.id}</span></button></li>`).join('');
+    `<li style="--d:${i}"><button type="button" class="cand" data-id="${g.id}"><span class="cn">${esc(g.n)}${g.z ? `<span class="cz">${esc(g.z)}</span>` : ''}</span><span class="ci">${g.id}</span></button></li>`).join('');
   list.scrollTop = 0; listFade();
 }
 /* 候选超出高度时可滚，上下哪头还有就在哪头渐隐 */

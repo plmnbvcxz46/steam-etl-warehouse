@@ -26,6 +26,8 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 
 import joblib
@@ -104,23 +106,33 @@ SEARCH_LIMIT = 10
 _steam_hits = {}  # 搜索词 -> Steam 的结果；同一个词边打边搜会重复问，记下来
 
 
+def _steam_names(q, lang):
+    """问一次 Steam 商店的搜索接口，名字按 lang 给（schinese 时没有官方中文名的照样给英文名）。返回 [(appid, 名字)]。"""
+    resp = requests.get(STEAM_SEARCH, params={"term": q, "l": lang, "cc": "CN"}, timeout=4)
+    resp.raise_for_status()
+    items = resp.json().get("items", [])
+    hits = [(int(i["id"]), i["name"]) for i in items if i.get("type") == "app" and i.get("id") and i.get("name")]
+    if len(hits) < len(items):
+        logger.info("Steam 搜索 %s（%s）：%d 条不是游戏或缺字段，跳过", q, lang, len(items) - len(hits))
+    return hits
+
+
 def steam_search(q):
-    """Steam 商店的搜索接口，中文名、英文名都能搜（中文名要 Steam 上有官方中文名）。
+    """Steam 商店的搜索接口，中文名、英文名都能搜。英文、中文各问一次（同时发），按 appid 合并，
+    返回 [(appid, 英文名, 中文名)]，顺序按英文那次；没有官方中文名的，中文名就是英文名。
 
     边打字边搜，等不起重试：超时 4 秒、不重试，失败只记日志，返回空表，候选里只剩数仓里的。
     """
     if q in _steam_hits:
         return _steam_hits[q]
     try:
-        resp = requests.get(STEAM_SEARCH, params={"term": q, "l": "schinese", "cc": "CN"}, timeout=4)
-        resp.raise_for_status()
-        items = resp.json().get("items", [])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            en, zh = pool.map(lambda lang: _steam_names(q, lang), ("english", "schinese"))
     except (requests.RequestException, ValueError) as e:
         logger.warning("Steam 搜索失败（%s）：%s", q, e)
         return []
-    hits = [(int(i["id"]), i["name"]) for i in items if i.get("type") == "app" and i.get("id") and i.get("name")]
-    if len(hits) < len(items):
-        logger.info("Steam 搜索 %s：%d 条不是游戏或缺字段，跳过", q, len(items) - len(hits))
+    zh = dict(zh)
+    hits = [(a, n, zh.get(a, n)) for a, n in en]
     if len(_steam_hits) > 500:
         _steam_hits.clear()
     _steam_hits[q] = hits
@@ -130,6 +142,7 @@ def steam_search(q):
 @app.get("/api/search")
 def search():
     """先列数仓里有的（点开不用现场采集），带 steam=1 时再补 Steam 搜到、数仓里还没有的。
+    数仓里只有英文名；带 steam=1 时 Steam 也搜到的那几款顺带配上中文名（z，和英文名一样就不给）。
 
     问 Steam 要 1~3 秒，所以网页先不带 steam 搜一次、马上出候选，再带上 steam=1 补全。
     """
@@ -144,12 +157,15 @@ def search():
         " ORDER BY g.appid = %s DESC, g.name = %s DESC, s.r IS NULL, s.r DESC LIMIT %s",
         (appid, f"%{q}%", appid, q, SEARCH_LIMIT),
     )
-    seen = {a for a, _ in rows}
-    hits = list(rows)
-    # 输的是 appid 就不用问 Steam，回车直接按 appid 查；数仓已经凑满也不用问
-    if request.args.get("steam") and appid < 0 and len(hits) < SEARCH_LIMIT:
-        hits += [(a, n) for a, n in steam_search(q) if a not in seen]
-    return jsonify([{"id": a, "n": n} for a, n in hits[:SEARCH_LIMIT]])
+    hits = [(a, n, n) for a, n in rows]
+    # 输的是 appid 就不用问 Steam，回车直接按 appid 查
+    if request.args.get("steam") and appid < 0:
+        steam = steam_search(q)
+        zh = {a: z for a, _, z in steam}
+        hits = [(a, n, zh.get(a, z)) for a, n, z in hits]
+        seen = {a for a, _, _ in hits}
+        hits += [h for h in steam if h[0] not in seen]
+    return jsonify([{"id": a, "n": n, **({"z": z} if z != n else {})} for a, n, z in hits[:SEARCH_LIMIT]])
 
 
 # ---------------------------------------------------------------- 单款游戏
@@ -305,27 +321,63 @@ STEPS = [
 ]
 
 
+ETL_LOCK_PATH = DB_PATH.parent / "live_query.lock"
+
+
+@contextmanager
+def etl_lock():
+    """现场查询要写 SQLite 再装数仓，同一时刻只能跑一个。网页和 MCP 是两个进程，用文件锁排队。"""
+    with open(ETL_LOCK_PATH, "a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+
+            f.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            f.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def run_job(appid):
     job = JOBS[appid]
     try:
-        for i, cmd in enumerate(STEPS):
-            job["step"] = i
-            args = [*cmd, str(appid)]
-            result = subprocess.run(
-                args, cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-            )
-            if result.returncode != 0:
-                # query 不是游戏时用 sys.exit 给原因，打在 stderr 最后一行
-                reason = (result.stderr.strip().splitlines() or ["失败"])[-1]
-                logger.error("现场查询 %s 第 %d 步失败：%s", appid, i, result.stderr[-2000:])
-                job.update(state="error", error=reason)
-                return
-        job.update(step=len(STEPS), state="done")
-        board.refresh_in_background()  # 这款进了 v_market，看板跟着重算
+        with etl_lock():
+            _run_steps(appid, job)
     except Exception as error:
         logger.exception("现场查询 %s 出错", appid)
         job.update(state="error", error=f"{type(error).__name__}: {error}")
+
+
+def _run_steps(appid, job):
+    for i, cmd in enumerate(STEPS):
+        job["step"] = i
+        args = [*cmd, str(appid)]
+        result = subprocess.run(
+            args, cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        if result.returncode != 0:
+            # query 不是游戏时用 sys.exit 给原因，打在 stderr 最后一行
+            reason = (result.stderr.strip().splitlines() or ["失败"])[-1]
+            logger.error("现场查询 %s 第 %d 步失败：%s", appid, i, result.stderr[-2000:])
+            job.update(state="error", error=reason)
+            return
+    job.update(step=len(STEPS), state="done")
+    board.refresh_in_background()  # 这款进了 v_market，看板跟着重算
 
 
 @app.post("/api/query/<int:appid>")
