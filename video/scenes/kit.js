@@ -1,23 +1,24 @@
-// 新写的几块（script.md：背景、爬取、数仓）共用的小零件：镜头起止、框、箭头、滚动的数字。
+// 新写的几块（script.md 第一、二、四、五板块）共用的小零件：镜头起止、框、箭头、滚动的数字。
 // 风格和原片一致：米白纸面，近黑线条，朱红只给当前这一步；直角，不用圆角和阴影。
 
-// 本片要用的数，都是查实过的：
-//   来源款数见 docs/PRESENTATION.md 7.7 节；采集日志、在线人数、样本表的行数直接数 steam.db；
-//   数仓表的行数见 docs/DEVELOPMENT.md 第 10 节；市场分档见 docs/PRESENTATION.md 18.1 节
+// 本片要用的数，和 script.md 各镜的屏幕字一致：
+//   来源款数、raw/cleaned 行数是 2026-11-29 数 steam.db 得到的；dim_game、v_market 数 steam_dw；
+//   六个销量档占游戏、占销量和 FineBI 销量分档截图（finebi-1）同一批
 const FACTS = {
-  games: 12407,              // dim_game
-  ars: 13275, store: 12522, counts: 11768, windows: 12446, itad: 13131, charts: 4589,
-  train: 11716, calib: 116,
-  requests: 321544,          // raw_crawl_log 的行数
-  samples: 11833,            // cleaned_samples 里 train + calib
-  nonGame: 44, dupIds: 6, badPrice: 82,
-  tiers: [                   // v_market 的六个销量档：占游戏、占玩家
-    { name: "1 万以下", games: 0.59, players: 0.009 },
-    { name: "1–5 万", games: 0.20, players: 0.032 },
-    { name: "5–10 万", games: 0.064, players: 0.030 },
-    { name: "10–50 万", games: 0.10, players: 0.14 },
-    { name: "50–100 万", games: 0.021, players: 0.099 },
-    { name: "100 万以上", games: 0.029, players: 0.69 },
+  games: 12408,              // dim_game
+  ars: 13275, gamalytic: 117,
+  store: 12523, counts: 12535, windows: 11856, itad: 13219, charts: 4589,
+  train: 11716, calib: 117, query: 11,
+  requests: 321524,          // raw_crawl_log 的行数
+  samples: 11844,            // cleaned_samples
+  stardew: "5768 万",        // Stardew Valley 今天的估计销量（v_market）
+  tiers: [                   // v_market 的六个销量档：占游戏、占销量
+    { name: "1 万以下", games: 0.59, sales: 0.009 },
+    { name: "1–5 万", games: 0.20, sales: 0.032 },
+    { name: "5–10 万", games: 0.064, sales: 0.030 },
+    { name: "10–50 万", games: 0.10, sales: 0.14 },
+    { name: "50–100 万", games: 0.021, sales: 0.099 },
+    { name: "100 万以上", games: 0.029, sales: 0.69 },
   ],
 };
 
@@ -32,7 +33,7 @@ function s1(n) {
 // 这一镜的东西什么时候退场：下一镜开始时往上升出去，0.4 秒走完。
 // 后面插了代码镜的镜（STORY.cuts）不留退场：下一镜接在代码镜后面，开头不能再冒出这一镜的东西
 function isCut(n) {
-  return (STORY.cuts || []).includes(n);
+  return (STORY.cuts || []).map(sid).includes(sid(n));
 }
 function exitOf(n, t) {
   if (isCut(n)) return t >= s1(n) ? 1 : 0;

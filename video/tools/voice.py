@@ -2,11 +2,10 @@
 # render.mjs 读这些时刻排画面：动作挂在“念到某个词”上，换成真配音画面自动对上。
 #
 # 用法（仓库根目录，需要环境变量 DASHSCOPE_API_KEY；两个包临时拉，不装进项目环境）：
-#   uv run --no-project --with dashscope --with numpy python video/tools/voice.py video/build 1-28
-#   加 --script 配 script.md 那一片（背景、爬取、数仓、查询，镜 1–20），存进 build/voice2/
-#   加 --code 配代码镜 C1–C4（镜号写 1-4），存进 build/voice3/
-# 产出 build/voice/shotNN.wav 和 shotNN.json（三片镜号会重，所以分三个文件夹，和 render.mjs 对应）。
-# shotNN.raw.wav 是合成的原样；shotNN.wav 是按 PAUSES 插过停顿的，render.mjs 用它。只改 PAUSES 不重新合成。文字和参数都没变的镜不重新合成，只重算时刻；
+#   uv run --no-project --with dashscope --with numpy python video/tools/voice.py video/build          全部镜
+#   uv run --no-project --with dashscope --with numpy python video/tools/voice.py video/build 2,4-5    第二板块和镜 4-5
+# 镜号是 script.md 的“板块-序号”。产出 build/voice/2-05.wav 和 2-05.json。
+# 2-05.raw.wav 是合成的原样；2-05.wav 是按 PAUSES 插过停顿的，render.mjs 用它。只改 PAUSES 不重新合成。文字和参数都没变的镜不重新合成，只重算时刻；
 # 要重配某镜就删掉它的两个文件。重配过的镜必须重录画面。
 import difflib
 import json
@@ -31,18 +30,15 @@ SPEAK = {"SQLite": "S Q Lite", "etl_log": "E T L log", "v_market": "v market", "
          # 多音字：“校”在“校准”里读 jiào，合成常读成 xiào，换同音字
          "校准": "较准"}
 
-# 念到某句后停一下（秒）：(片, 镜) → [(停在哪句后面, 停多久)]。画面要的时间比旁白长时用，
+# 念到某句后停一下（秒）：镜号 → [(停在哪句后面, 停多久)]。画面要的时间比旁白长时用，
 # 停顿插在这句之后的静音里，后面的字和动作整体往后挪
 PAUSES = {
-    # 数仓镜 15：六张 FineBI 图每张一句，句间停一下，每张能停够看清
-    # 第一张、第五张这句短，结论出来就换图，多停一点
-    ("script", 15): [("十到二十美元档总销量最大；", 2.4), ("多人和开放世界单款销量高；", 1.6),
-                     ("卖得好的游戏常在大促降价 51% 到 75%；", 1.6), ("九、十月上架优于六月；", 1.6), ("耐玩的游戏卖得好；", 2.4)],
-    # 数仓镜 14：FineBI 整页看板从上往下扫一遍再出销量分档
-    ("script", 14): [("七组图放在一页上。", 1.5)],
-    # 查询镜 19：念完填表这句，网页还要回首页、登录、打开审核页；等审核页出来再念“管理员采纳后”。
+    # 步骤镜：每句后面留出在 FineBI 里点完这一步的时间（秒数按 steps.js 的操作排）
+    "4-7": [("连上截止日原价；", 4.5), ("七个价格档；", 3.5), ("没有原价的游戏。", 4.8), ("气泡大小是游戏数。", 2.5)],
+    "4-8": [("把销量平分给这几个标签。", 1.0)],
+    # 查询镜 5-5：念完填表这句，网页还要回首页、登录、打开审核页；等审核页出来再念“管理员核实后”。
     # 秒数按 record.mjs 报的“网页比旁白慢”来定
-    ("script", 19): [("提交后等待审核。", 3.5)],
+    "5-5": [("填上公开的真实销量和出处。", 3.5)],
 }
 
 
@@ -55,29 +51,25 @@ def speakable(text):
     return re.sub(r"(?<=%) (?=[一-鿿])", "", text)
 
 
-def read_narration(part):
-    """取镜号和旁白，和 render.mjs 的 readStoryboard 读法一致。
-    film：第三板块（建模预测）的分镜表每行 | 镜 | 秒 | 画面与动效 | 屏幕字 | 配音 / 字幕 |；
-    script、code：“**镜 N（…）**”（代码镜是“**镜 CN**”）下面一行“- 旁白：……”。"""
+def read_narration():
+    """取镜号和旁白，和 render.mjs 的 readScript 读法一致：
+    “**镜 2-4（…）**”下面一行“- 旁白：……”。返回 {(板块, 序号): 旁白}。"""
     shots = {}
-    lines = (HERE.parent / "script.md").read_text(encoding="utf8").splitlines()
-    if part == "film":
-        for line in lines:
-            if not re.match(r"^\|\s*\d+\s*\|\s*\d+\s*\|", line):
-                continue
-            cells = [c.strip() for c in line.split("|")[1:-1]]
-            shots[int(cells[0])] = cells[4]
-        return shots
-    prefix = "C" if part == "code" else ""
-    n = None
-    for line in lines:
-        head = re.match(r"^\*\*镜 (C?)(\d+)", line)
+    sid = None
+    for line in (HERE.parent / "script.md").read_text(encoding="utf8").splitlines():
+        head = re.match(r"^\*\*镜 (\d+)-(\d+)", line)
         if head:
-            n = int(head[2]) if head[1] == prefix else None
+            sid = (int(head[1]), int(head[2]))
         voice = re.match(r"^- 旁白：(.+)$", line)
-        if voice and n is not None:
-            shots[n] = voice[1].strip()
+        if voice and sid is not None:
+            shots[sid] = voice[1].strip()
+            sid = None
     return shots
+
+
+def chosen(sid, spec):
+    """spec 是逗号分隔的板块（“2”）或镜（“4-5”），空的就是全部。"""
+    return not spec or any(p in (str(sid[0]), f"{sid[0]}-{sid[1]}") for p in spec.split(","))
 
 
 # ---------- 合成 ----------
@@ -254,18 +246,19 @@ def write_wav(path, pcm):
 
 def main():
     build = Path(sys.argv[1])
-    first, last = map(int, sys.argv[2].split("-"))
-    part = "code" if "--code" in sys.argv else "script" if "--script" in sys.argv else "film"
-    out_dir = build / {"film": "voice", "script": "voice2", "code": "voice3"}[part]
+    spec = sys.argv[2] if len(sys.argv) > 2 else ""
+    out_dir = build / "voice"
     out_dir.mkdir(parents=True, exist_ok=True)
     params = {"model": MODEL, "voice": VOICE, "rate": RATE, "pitch": PITCH}
 
-    for n, text in read_narration(part).items():
-        if not first <= n <= last:
+    for sid, text in read_narration().items():
+        if not chosen(sid, spec):
             continue
-        wav_path = out_dir / f"shot{n:02d}.wav"
-        raw_path = out_dir / f"shot{n:02d}.raw.wav"
-        json_path = out_dir / f"shot{n:02d}.json"
+        n = f"{sid[0]}-{sid[1]}"
+        stem = f"{sid[0]}-{sid[1]:02d}"
+        wav_path = out_dir / f"{stem}.wav"
+        raw_path = out_dir / f"{stem}.raw.wav"
+        json_path = out_dir / f"{stem}.json"
         spoken = speakable(text)
         old = json.loads(json_path.read_text(encoding="utf8")) if json_path.exists() else None
         if old and not raw_path.exists() and wav_path.exists() and "pauses" not in old:
@@ -283,7 +276,7 @@ def main():
             made = "合成"
         samples = np.frombuffer(pcm, np.int16)
         times, start, end, scale, checked = align(text, words, samples)
-        pauses = PAUSES.get((part, n), [])
+        pauses = PAUSES.get(n, [])
         if pauses:
             samples, times, end = insert_pauses(text, pauses, samples, times, end)
         write_wav(wav_path, samples.tobytes())

@@ -1,13 +1,14 @@
-// 录第五块（查询）的网页：无头浏览器打开本机的网站，按 script.md 镜 16–20 的时间表操作，
+// 录第五块（查询）的网页：无头浏览器打开本机的网站，按 script.md 镜 5-1、5-3 到 5-6 的时间表操作，
 // 用 CDP 的 Page.startScreencast 收每一帧和它的时刻，最后补成 60 帧/秒的视频。
-// 每一镜的画面动作挂在旁白的词上，和画布那几块一样；镜 20 前要等看板在后台重算（约 1 分钟），
-// 这段等待不进片子：镜 20 单独录一段，接在镜 19 后面。
+// 每一镜的画面动作挂在旁白的词上，和画布那几块一样。镜 5-2 是代码镜，录屏里没有它：
+// 录制钟跳过镜 5-2，5-1 录完直接接 5-3，assemble.sh 拼的时候在这里切开、插进代码镜。
+// 镜 5-6 前要等看板在后台重算（约 1 分钟），这段等待不进片子：镜 5-6 单独录一段，接在镜 5-5 后面。
 //
 // 用法（在仓库根目录，先 python -m web 起好网站，先备份数据：录的时候会真的写库）：
-//   node video/tools/render.mjs video/build 16-20 --script --timeline video/build/rec/timeline2.json
+//   node video/tools/render.mjs video/build 5 --timeline video/build/rec/timeline.json
 //   node video/tools/record.mjs video/build
-// 得到 build/rec/query_raw.mp4，长度正好是镜 16–20，1536×864。录屏的东西都在 build/rec/ 下：
-// 截到的帧在 frames/，每镜实际长度和这次的结果在 rec_shots.json，鼠标在 cursor.json。
+// 得到 build/rec/query_raw.mp4，长度是镜 5-1 加 5-3 到 5-6 的录屏部分，1536×864。录屏的东西都在 build/rec/ 下：
+// 截到的帧在 frames/，每镜实际长度和这次的结果在 rec_shots.json，鼠标在 cursor.json（时刻都按录制钟，不含镜 5-2）。
 
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -19,7 +20,7 @@ import { chromium, launchOptions } from "./browser.mjs";
 const buildDir = resolve(process.argv[2]);
 const recDir = join(buildDir, "rec");
 const HERE = dirname(fileURLToPath(import.meta.url));
-const URL = "http://127.0.0.1:5000/";
+const URL = process.env.WEB_URL ?? "http://127.0.0.1:5000/";  // 5000 被占用时另起端口，用 WEB_URL 指过去
 const GAME = "Clair Obscur";  // 用英文名搜
 const FPS = 60;
 
@@ -29,22 +30,26 @@ const env = Object.fromEntries(readFileSync(".env", "utf8").split("\n").filter((
   return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^["']|["']$/g, "")];
 }));
 
-const shots = JSON.parse(readFileSync(join(recDir, "timeline2.json"), "utf8"));
-const shot = (n) => shots.find((s) => s.n === n);
+const shots = JSON.parse(readFileSync(join(recDir, "timeline.json"), "utf8"));
+const shot = (id) => shots.find((s) => s.id === id);
 function word(n, keyword) {
   const s = shot(n);
   const i = s.voice.indexOf(keyword);
   if (i < 0) throw new Error(`镜 ${n} 的旁白里没有“${keyword}”`);
   return s.times[i];
 }
-const T0 = shot(16).start;  // 片子里镜 16 的起点，录的时候对应 clock 0
+const T0 = shot("5-1").start;  // 片子里镜 5-1 的起点，录的时候对应 clock 0
+// 片子里的时刻换成录制钟：镜 5-2（代码镜）不录，它后面的时刻都往前挪它的长度
+const CODE_SECS = shot("5-2").secs;
+const R = (filmT) => filmT - T0 - (filmT >= shot("5-2").start ? CODE_SECS : 0);
+const REC_IDS = ["5-1", "5-3", "5-4", "5-5", "5-6"];
 
 // ---------- 浏览器 ----------
 
 const browser = await chromium.launch(launchOptions());
 const page = await browser.newPage({ viewport: { width: 1536, height: 864 }, deviceScaleFactor: 1, locale: "zh-CN" });
 page.on("pageerror", (e) => console.error("页面出错：", e.message));
-// 结果页的估算：镜 18 右栏照这次的实际结果写（销量 = k × 评测数，区间 = 销量 × lo、hi）
+// 结果页的估算：镜 5-4 右栏照这次的实际结果写（销量 = k × 评测数，区间 = 销量 × lo、hi）
 let RESULT = null;
 page.on("response", async (r) => {
   if (!/\/api\/game\/\d+/.test(r.url()) || r.status() !== 200) return;
@@ -95,7 +100,7 @@ mkdirSync(frameDir, { recursive: true });
 const frames = [];  // {file, at: 录制钟上的秒}
 let clock0 = null;  // 录制钟的 0 点（performance 时刻，秒）
 let recording = false;
-let offset = 0;     // 第二段（镜 20）的帧往前挪多少秒，接在镜 19 后面
+let offset = 0;     // 第二段（镜 5-6）的帧往前挪多少秒，接在镜 5-5 后面
 
 const cdp = await page.context().newCDPSession(page);
 cdp.on("Page.screencastFrame", async ({ data, metadata, sessionId }) => {
@@ -113,14 +118,14 @@ const now = () => Date.now() / 1000;
 let shift = 0;
 const SHIFT = {};
 async function until(filmT, label) {
-  const target = clock0 + offset + shift + (filmT - T0);
+  const target = clock0 + offset + shift + R(filmT);
   const wait = target - now();
   if (wait > 0) await page.waitForTimeout(wait * 1000);
   // 动作比旁白慢：报出来，在 voice.py 的 PAUSES 里给旁白加停顿
   else if (label && wait < -0.2) console.warn(`${label}：网页比旁白慢 ${(-wait).toFixed(1)} 秒`);
 }
 async function startShot(n) {
-  const late = now() - (clock0 + offset + shift + (shot(n).start - T0));
+  const late = now() - (clock0 + offset + shift + R(shot(n).start));
   if (late > 0) {
     shift += late + 0.3;
     console.log(`镜 ${n} 往后推 ${(late + 0.3).toFixed(2)} 秒`);
@@ -131,7 +136,7 @@ async function startShot(n) {
 
 await page.goto(URL);
 await page.waitForTimeout(2500);
-// 录之前市场看板有几款：采纳后要等它加一，镜 13 和镜 20 的画面也按这两个数写
+// 录之前市场看板有几款：采纳后要等它加一，镜 5-6 的右栏也按这两个数写
 const boardGames = () => page.evaluate(() => fetch("/api/board").then((r) => r.json()).then((d) => d.games ?? null).catch(() => null));
 const BOARD_BEFORE = await boardGames();
 if (!BOARD_BEFORE) throw new Error("读不到市场看板的款数：/api/board");
@@ -142,15 +147,13 @@ await page.waitForTimeout(500);
 clock0 = now();
 recording = true;
 
-// 镜 16：搜索（开头 2 秒是标题卡，网页不动）
-await startShot(16);
-await until(shot(16).start + 2.6);
+// 镜 5-1：搜索（开头 2 秒是标题卡，网页不动）；候选出来后鼠标停在上面，点开留到镜 5-3
+await startShot("5-1");
+await until(shot("5-1").start + 2.3);
 await clickOn("#q", 0.7);
-await until(word(16, "中文名"));
+await until(word("5-1", "Steam 商店"));
 await typeSlow(GAME, 110);
-await until(word(16, "候选"));
 await page.waitForSelector("#list li");
-await until(word(16, "再补上") + 0.3);
 await page.waitForFunction(() => [...document.querySelectorAll("#list li")].some((l) => l.textContent.includes("1903340")), null, { timeout: 15000 });
 const pick = page.locator("#list li", { hasText: "1903340" }).first();
 {
@@ -158,10 +161,9 @@ const pick = page.locator("#list li", { hasText: "1903340" }).first();
   await moveTo(b.x + 160, b.y + b.height / 2, 0.8);
 }
 
-// 镜 17：点开，后台现场走一遍 ETL，水位一路涨，进结果页
-await startShot(17);
-// 念到“后台对它单独执行”时才点，结果页大约落在念到装载、估算的时候（查询快的话 5 秒就回来）
-await until(word(17, "后台对它"));
+// 镜 5-3：点开，后台现场走一遍 ETL，进结果页
+await startShot("5-3");
+await until(shot("5-3").start + 0.3);
 await press();
 await moveTo(1420, 780, 0.8);
 const began = now();
@@ -174,14 +176,13 @@ const waitFrom = began - clock0 - offset;
 const waitTo = now() - clock0 - offset;
 console.log(`现场查询用了 ${QUERY_SECS} 秒`);
 
-// 镜 18：结果第 1 页停着看估算和区间
-await startShot(18);
-await until(shot(18).start + 0.2);
-await until(word(18, "置信标签") + 1.0);
+// 镜 5-4：结果第 1 页停着看估算和区间
+await startShot("5-4");
+await until(word("5-4", "置信标签") + 1.0);
 
-// 镜 19：翻到反馈页，填一条，再去审核页采纳
-await startShot(19);
-await until(shot(19).start + 0.1);
+// 镜 5-5：翻到反馈页，填一条，再去审核页采纳
+await startShot("5-5");
+await until(shot("5-5").start + 0.1);
 await clickOn("#tab4", 0.6);
 // 点了没翻过去（入场动画没走完时会这样）：再点一次
 for (let i = 0; i < 3 && !(await page.evaluate(() => document.querySelector("#pg4") && !document.querySelector("#pg4").inert)); i++) {
@@ -199,7 +200,7 @@ await clickOn("#fs", 0.4);
 await typeSlow("官方：发售三天售出 100 万份", 25);
 await clickOn("#fbtn", 0.4);
 await page.waitForTimeout(700);
-await until(word(19, "等待审核"), "镜 19 提交反馈");
+await until(word("5-5", "出处") + 0.4, "镜 5-5 提交反馈");
 await clickOn("#homeBtn", 0.5);
 await page.waitForTimeout(700);
 await clickOn("#keyBtn", 0.6);
@@ -212,7 +213,7 @@ await page.waitForSelector('#adTbl button[data-a="采纳"]');
 // 鼠标移过去 0.6 秒，按下正好落在念到“采纳”时，右栏的“待核实 → 采纳”同时亮
 const adopt = page.locator('#adTbl button[data-a="采纳"]').first();
 await page.waitForTimeout(600);
-await until(word(19, "采纳") - 0.6, "镜 19 打开审核页");
+await until(word("5-5", "采纳") - 0.6, "镜 5-5 打开审核页");
 await clickOn('#adTbl button[data-a="采纳"]', 0.6);
 for (let i = 0; i < 3 && (await adopt.count()) > 0; i++) {
   await page.waitForTimeout(800);
@@ -222,9 +223,9 @@ for (let i = 0; i < 3 && (await adopt.count()) > 0; i++) {
 }
 if ((await adopt.count()) > 0) throw new Error("采纳点了 4 次都没生效");
 await page.waitForTimeout(1500);  // 看清“采纳”变成结果
-await startShot(20);
+await startShot("5-6");
 
-// 镜 20 之前：停录，等看板重算完（款数变了），再接着录
+// 镜 5-6 之前：停录，等看板重算完（款数变了），再接着录
 recording = false;
 const pause0 = now();
 await clickOn("#admBtn", 0.3);
@@ -240,23 +241,24 @@ if (!BOARD_AFTER) throw new Error(`看板 5 分钟内没有重算（还是 ${BOA
 await page.reload();
 await page.waitForTimeout(2500);
 await page.mouse.move(mouse.x, mouse.y);
-offset += now() - pause0;  // 停的这段整个挪掉，镜 20 接着镜 19
+offset += now() - pause0;  // 停的这段整个挪掉，镜 5-6 接着镜 5-5
 recording = true;
 // 停录时鼠标去点过审核按钮，接着录时箭头直接放在鼠标现在的位置
 CURSOR.push({ at: recAt(), x0: mouse.x, y0: mouse.y, x1: mouse.x, y1: mouse.y, dur: 0 });
 
-// 镜 20：首页往下拉到市场看板，看右上角的款数
-await until(shot(20).start + 0.3);
+// 镜 5-6：首页往下拉到市场看板，看右上角的款数；念到“定期”前回到回路图，录屏到那里为止
+const LOOP_AT = word("5-6", "定期") - 1.6;
+await until(shot("5-6").start + 0.3);
 await clickOn("#mktBtn", 0.8);
-await until(shot(20).start + shot(20).secs);
+await until(LOOP_AT + 0.5);
 // 每镜实际多长：计划的长度加上下一镜比这一镜多推的
 const lens = {};
-for (const n of [16, 17, 18, 19]) lens[n] = shot(n).secs + (SHIFT[n + 1] - SHIFT[n]);
-lens[20] = shot(20).secs;
+REC_IDS.slice(0, -1).forEach((id, i) => { lens[id] = shot(id).secs + (SHIFT[REC_IDS[i + 1]] - SHIFT[id]); });
+lens["5-6"] = shot("5-6").secs;
 
-// 现场查询慢（联网快慢每次不同，录到过 5–34 秒）：等待的这一段快进，压到镜 17 计划的长度里，
-// 结果页在镜 17 结束前 1 秒出来。右栏写实际秒数和“快进”，不瞒着
-const room = shot(17).start + shot(17).secs - 1.0 - (T0 + waitFrom);  // 计划里留给等待的秒数
+// 现场查询慢（联网快慢每次不同，录到过 5–34 秒）：等待的这一段快进，压到镜 5-3 计划的长度里，
+// 结果页在镜 5-3 结束前 1 秒出来。右栏写实际秒数和“快进”，不瞒着
+const room = R(shot("5-3").start + shot("5-3").secs - 1.0) + SHIFT["5-3"] - waitFrom;  // 计划里留给等待的秒数
 const saved = Math.max(0, (waitTo - waitFrom) - room);
 if (saved > 0) {
   const k = room / (waitTo - waitFrom);
@@ -268,11 +270,13 @@ if (saved > 0) {
     if (c.at > waitTo) c.at -= saved;
     else if (c.at > waitFrom) c.at = waitFrom + (c.at - waitFrom) * k;
   }
-  lens[17] -= saved;
+  lens["5-3"] -= saved;
   shift -= saved;
   console.log(`等待快进 ${(1 / k).toFixed(1)} 倍，省下 ${saved.toFixed(1)} 秒`);
 }
-writeFileSync(join(recDir, "rec_shots.json"), JSON.stringify({ lens, board: { before: BOARD_BEFORE, after: BOARD_AFTER }, result: RESULT, query_secs: QUERY_SECS, fast: saved > 0 ? +(1 / (room / (waitTo - waitFrom))).toFixed(1) : 1 }));
+// 录屏在镜 5-6 的哪一刻收走（从镜 5-3 开头算）：assemble.sh 叠录屏叠到这里，后面是回路图
+const loopFrom = R(LOOP_AT) + shift - lens["5-1"];
+writeFileSync(join(recDir, "rec_shots.json"), JSON.stringify({ lens, loop_from: loopFrom, board: { before: BOARD_BEFORE, after: BOARD_AFTER }, result: RESULT, query_secs: QUERY_SECS, fast: saved > 0 ? +(1 / (room / (waitTo - waitFrom))).toFixed(1) : 1 }));
 console.log("每镜实际长度：", lens);
 recording = false;
 await cdp.send("Page.stopScreencast");
@@ -280,7 +284,7 @@ await browser.close();
 
 // ---------- 帧补成 60 帧/秒 ----------
 // 每个输出时刻取它之前最近的一帧（截屏只在画面变了才来帧）
-const total = shot(20).start + shot(20).secs - T0 + shift;
+const total = R(LOOP_AT + 0.5) + shift;
 const list = [];
 let j = 0;
 for (let f = 0; f < Math.round(total * FPS); f++) {

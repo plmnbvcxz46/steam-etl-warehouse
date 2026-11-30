@@ -73,7 +73,15 @@ function makeBackground() {
 
 // ---------- 时间表 ----------
 
+// 镜号可以写成 script.md 里的“2-5”，也可以写页内的数字 n（第三板块是原片镜号，其余是 板块 × 100 + 序号）
+function sid(n) {
+  if (typeof n !== "string") return n;
+  const s = STORY.shots.find((x) => x.id === n);
+  if (!s) throw new Error(`没有镜 ${n}`);
+  return s.n;
+}
 function shot(n) {
+  n = sid(n);
   return STORY.shots.find((s) => s.n === n);
 }
 
@@ -81,7 +89,7 @@ function shot(n) {
 function word(n, keyword, which = "start") {
   const s = shot(n);
   const index = s.voice.indexOf(keyword);
-  if (index < 0) throw new Error(`镜 ${n} 的旁白里没有“${keyword}”`);
+  if (index < 0) throw new Error(`镜 ${s.id} 的旁白里没有“${keyword}”`);
   return s.times[which === "end" ? index + keyword.length : index];
 }
 
@@ -99,7 +107,7 @@ function renderFrame(t) {
 
   const now = currentShot(t);
   for (const part of PARTS) {
-    if (now.n < part.first || now.n > part.last) continue;
+    if (now.n < sid(part.first) || now.n > sid(part.last)) continue;
     part.draw(ctx, chartCtx, t);
   }
   drawChapter(ctx, t);

@@ -30,7 +30,7 @@ function soundCues() {
   // 逐帧比过画面：换镜后 0.2–0.4 秒画面变得最多，转场声对准换镜后 0.3 秒；
   // 第二段例外，第一段的公式和款数要到 B.clear 才收起，对准它后 0.25 秒
   add(B.clear + 0.25, "transition");
-  for (const t of [B3.s10, B3.s11, B4.s13, B5.s17, B5.s18, B6.s23, B6.s24, B6.s25, B7.s26]) add(t + 0.3, "transition");
+  for (const t of [B3.s10, B3.s11, B4.s13, B5.s17, B5.s18, B6.s23, B6.s24]) add(t + 0.3, "transition");
 
   // ---- 第二段：三种方法比估对比例（镜 7–9）----
   add(B2.slots, "pop");                     // 三个方法名升起
@@ -84,18 +84,6 @@ function soundCues() {
   add(B6.interval6 + 0.2, "pop");           // 右边升起“80% 区间”
   add(B6.differ6, "whoosh");                // 对比尺
   add(B6.low6, "thud");                     // “低”
-  for (const t of [B6.crawl6, B6.clean6, B6.merge6, B6.merge6 + 0.5]) add(t, "tick");  // 流程一步步变朱红
-  add(B6.minute6, "pop");                   // 约 1 分钟
-  add(B6.units6 + 0.2, "thud");             // 约 1121 万份
-  add(B6.label6, "pop");                    // 置信标签“低”
-
-  // ---- 第七段：总览（镜 26–28）----
-  for (const c of COLS7) add(c.at, c.last ? "thud" : "pop");  // 13 列依次长出：每块最后的融合（红）用 thud
-  add(blockAt7(1), "whoosh");               // 镜头平移到中块
-  add(blockAt7(2), "whoosh");               // 再平移到右块
-  add(B7.treeEnd7, "pop");                  // 收尾：树模型、第二路融合、年龄校准依次顶一下
-  add(B7.secondEnd7, "pop");
-  add(B7.ageEnd7, "pop");
 
   return cues;
 }

@@ -1,8 +1,7 @@
-// 第六段：校准、区间与单款查询（镜 23–25）
+// 第六段：校准与区间（镜 23–24）
 // 镜 23：右边“近年 116 款”三根柱子（原样、校准后、融合），虚线是 2018 年训练集上的 46.2%；
 //        左边 k 随游戏年龄的变化：2018 年训练集一路往上，近年游戏基本持平。
 // 镜 24：上面是留一法的“真值 ÷ 估计”，有信号 B、没有信号 B 各一行，括出中间八成；下面一把对比尺，两路相差超过 1.65 倍标“低”。
-// 镜 25：单款查询：顶上四步连线，中间 Vampire Survivors 的估计、80% 区间和置信标签。
 // 数字都从 data.json 的 calibration 读。变量都带 6 结尾。
 
 let B6 = null;
@@ -18,9 +17,6 @@ const BAR6 = { base: 790, scale: 900, w: 120, xs: [1270, 1470, 1670], refX0: 119
 const RATIO6 = { x0: 260, x1: 1460, lo: 0.15, hi: 1 / 0.15, rows: [370, 510], axis: 600, ticks: [0.2, 0.5, 1, 2, 5] };
 const RULER6 = { x0: 420, x1: 1260, lo: 15, hi: 120, y: 800 };
 
-// 镜 25
-const STEPS6 = ["采集", "清洗", "两路估计", "合并"];
-const QAXIS6 = { x0: 560, x1: 1360, lo: 4e6, hi: 3e7, y: 720 };
 
 function preparePart6(data) {
   layer6 = document.createElement("canvas");
@@ -34,7 +30,7 @@ function preparePart6(data) {
 }
 
 function buildBeats6() {
-  const b = { s23: shot(23).start, s24: shot(24).start, s25: shot(25).start };
+  const b = { s23: shot(23).start, s24: shot(24).start, end24: shot(24).start + shot(24).secs };
   // 镜 23
   b.recent6 = word(23, "近年公布");
   b.raw6 = word(23, "原模型");
@@ -48,14 +44,6 @@ function buildBeats6() {
   b.interval6 = word(24, "上下范围");
   b.differ6 = word(24, "两路估计相差");
   b.low6 = word(24, "标为低");
-  // 镜 25
-  b.minute6 = word(25, "一分钟");
-  b.crawl6 = word(25, "采集");
-  b.clean6 = word(25, "清洗");
-  b.merge6 = word(25, "两路合并");
-  b.units6 = word(25, "估算销量");
-  b.range6 = word(25, "区间及");
-  b.label6 = word(25, "置信标签");
   return b;
 }
 
@@ -190,7 +178,7 @@ function ratioX6(r) {
 }
 
 function drawRatios6(ctx, t) {
-  const exit = shotExit6(t, B6.s25);
+  const exit = shotExit6(t, B6.end24);
   const start = B6.s24 + 0.2;
   if (t < start || exit >= 1) return;
   const C = DATA.calibration;
@@ -255,7 +243,7 @@ function rulerX6(k) {
 
 // 对比尺：Vampire Survivors 两路各估的 k，差 1.91 倍，超过 1.65 倍，标“低”
 function drawRuler6(ctx, t) {
-  const exit = shotExit6(t, B6.s25);
+  const exit = shotExit6(t, B6.end24);
   const start = B6.differ6;
   if (t < start - 0.2 || exit >= 1) return;
   const Q = DATA.calibration.query;
@@ -291,7 +279,7 @@ function drawRuler6(ctx, t) {
   riseSegs(ctx, [num((Q.k_b / Q.k_a).toFixed(2), 26, COLOR.acc), cjk(" 倍", 22, COLOR.acc)], (ax + bx) / 2, y - 26, ramp(t, start + 0.6, start + 0.9), 0, "center");
 
   // 念到“标为低”：右边弹出“低”
-  drawLowTag6(ctx, t, RULER6.x1 + 110, y, B6.low6, B6.s25);
+  drawLowTag6(ctx, t, RULER6.x1 + 110, y, B6.low6, B6.end24);
   ctx.restore();
 }
 
@@ -313,89 +301,6 @@ function drawLowTag6(ctx, t, x, y, at, out) {
   ctx.restore();
 }
 
-// ---------- 镜 25 ----------
-
-function drawSteps6(ctx, t) {
-  const start = B6.s25 + 0.2;
-  if (t < start) return;
-  const y = 200;
-  const S = 34;
-  const widths = STEPS6.map((s) => measureSegs(ctx, [disp(s, S)]));
-  const arrow = 90;
-  const total = widths.reduce((a, b) => a + b, 0) + arrow * 3;
-  let x = W / 2 - total / 2 - 120;
-  const lit = [B6.crawl6, B6.clean6, B6.merge6, B6.merge6 + 0.5];
-  STEPS6.forEach((name, i) => {
-    const at = lit[i];
-    const color = mix4(COLOR.dim, COLOR.acc, ramp(t, at, at + 0.25));
-    const pop = 1 + 0.08 * kick(t, at);
-    ctx.save();
-    ctx.translate(x + widths[i] / 2, y - 12);
-    ctx.scale(pop, pop);
-    riseSegs(ctx, [disp(name, S, color)], -widths[i] / 2, 12, ramp(t, start + i * 0.08, start + 0.35 + i * 0.08));
-    ctx.restore();
-    x += widths[i];
-    if (i < 3) {
-      // 先长出浅色的连线，做到这一步时朱红从左往右走过去
-      const seg = [[x + 18, y - 12], [x + arrow - 18, y - 12]];
-      growLine(ctx, seg, ease.outQuint(ramp(t, start, start + 0.4)), { color: COLOR.line, width: 3 });
-      growLine(ctx, seg, ease.outQuint(ramp(t, lit[i] + 0.1, lit[i] + 0.4)), { color: COLOR.acc, width: 3, head: 5 });
-      x += arrow;
-    }
-  });
-  // 右边：一次约 1 分钟
-  riseSegs(ctx, [cjk("约 ", 28, COLOR.ink), num("1", 40, COLOR.ink), cjk(" 分钟", 28, COLOR.ink)], x + 90, y, ramp(t, B6.minute6, B6.minute6 + 0.35));
-}
-
-function qX6(v) {
-  return logPos6(v, QAXIS6.lo, QAXIS6.hi, QAXIS6.x0, QAXIS6.x1);
-}
-
-function wan6(v) {
-  return String(Math.round(v / 1e4));
-}
-
-function drawQuery6(ctx, t) {
-  const start = B6.s25 + 0.3;
-  if (t < start) return;
-  const Q = DATA.calibration.query;
-  // 游戏名和评测数
-  riseSegs(ctx, [disp(Q.name, 44)], W / 2, 350, ramp(t, start, start + 0.4), 0, "center");
-  riseSegs(ctx, [cjk("评测 ", 24, COLOR.dim), num((Q.reviews / 1e4).toFixed(1), 26, COLOR.dim), cjk(" 万条", 24, COLOR.dim)], W / 2, 396, ramp(t, start + 0.15, start + 0.5), 0, "center");
-
-  // 估算销量
-  const pop = 1 + 0.08 * kick(t, B6.units6 + 0.2);
-  ctx.save();
-  ctx.translate(W / 2, 540);
-  ctx.scale(pop, pop);
-  riseSegs(ctx, [cjk("约 ", 40, COLOR.acc), num(wan6(Q.units), BIG, COLOR.acc), disp(" 万份", 40, COLOR.acc)], 0, 0, ramp(t, B6.units6, B6.units6 + 0.4), 0, "center");
-  ctx.restore();
-
-  // 80% 区间：一道横线从估计值往两边长开，两头写上下限
-  const r = ease.outQuint(ramp(t, B6.range6, B6.range6 + 0.6));
-  if (r > 0) {
-    const y = QAXIS6.y;
-    const cx = qX6(Q.units);
-    const lx = lerp(cx, qX6(Q.low), r);
-    const hx = lerp(cx, qX6(Q.high), r);
-    growLine(ctx, [[QAXIS6.x0, y], [QAXIS6.x1, y]], 1, { color: COLOR.line, width: 2, cap: "butt" });
-    growLine(ctx, [[lx, y], [hx, y]], 1, { color: COLOR.acc, width: 6, cap: "butt" });
-    for (const x of [lx, hx]) growLine(ctx, [[x, y - 16], [x, y + 16]], 1, { color: COLOR.acc, width: 3.5, cap: "butt" });
-    ctx.fillStyle = COLOR.acc;
-    ctx.beginPath();
-    ctx.arc(cx, y, 10, 0, Math.PI * 2);
-    ctx.fill();
-    const lab = ramp(t, B6.range6 + 0.4, B6.range6 + 0.7);
-    riseSegs(ctx, [num(wan6(Q.low), 28, COLOR.acc), cjk(" 万", 22, COLOR.acc)], qX6(Q.low), y + 50, lab, 0, "center");
-    riseSegs(ctx, [num(wan6(Q.high), 28, COLOR.acc), cjk(" 万", 22, COLOR.acc)], qX6(Q.high), y + 50, lab, 0, "center");
-    riseSegs(ctx, [num("80", 24, COLOR.dim), num("%", 16, COLOR.dim), cjk(" 区间", 22, COLOR.dim)], QAXIS6.x0 - 30, y + 8, lab, 0, "right");
-  }
-
-  // 置信标签：低（两路估计分歧大）
-  drawLowTag6(ctx, t, QAXIS6.x1 + 140, QAXIS6.y, B6.label6, Infinity);
-  riseSegs(ctx, [cjk("两路分歧大", 24, COLOR.acc, 600)], QAXIS6.x1 + 200, QAXIS6.y + 9, ramp(t, B6.label6 + 0.25, B6.label6 + 0.55));
-}
-
 // ---------- 整段 ----------
 
 function drawPart6(ctx, chart, t) {
@@ -411,9 +316,7 @@ function drawPart6(ctx, chart, t) {
   drawAge6(ctx, t);
   drawRatios6(ctx, t);
   drawRuler6(ctx, t);
-  drawSteps6(ctx, t);
-  drawQuery6(ctx, t);
   ctx.restore();
 }
 
-PARTS.push({ first: 23, last: 25, prepare: preparePart6, draw: drawPart6 });
+PARTS.push({ first: 23, last: 24, prepare: preparePart6, draw: drawPart6 });

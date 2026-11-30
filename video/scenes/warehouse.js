@@ -1,15 +1,12 @@
-// 数仓（镜 10–15），script.md 那一片。
-// 镜 10：SQLite 和 MySQL 两个库，装载连起来。
-// 镜 11：样本表拆成以 fact_sales 为中心的 11 张表，每张标行数。
-// 镜 12：装载 fact_price_history：一批行进暂存，整批写完才 COMMIT；etl_log 记读、写、丢。
-// 镜 13：v_market：同一款游戏的几行只留最新一行，这一行有真值用真值，没有用估计值，贴上销量档。
-// 镜 14：先把 FineBI 整页看板（06.FineBI可视化/Steam市场看板.pdf 转的图）从上往下扫一遍，再出销量分档。
-// 镜 14、15：FineBI 看板截图，朱红框出要看的地方。
-// 行数是 2026-11-28 数 steam_dw 得到的（etl_log 是整库装载那一次）。
+// 数仓里不是代码镜的几镜，画面见 script.md。代码镜（4-3、4-4、4-5、4-9 到 4-12）在 code.js。
+// 镜 4-1：SQLite 和 MySQL 两个库，装载连起来。
+// 镜 4-2：样本表拆成以 fact_sales 为中心的 11 张表，每张标行数。
+// 镜 4-6：FineBI 销量分档截图，朱红框出要看的地方。
+// 镜 4-7、4-8（步骤镜）在 steps.js。
+// 行数是 2026-11-28 数 steam_dw 得到的。
 
 let BW = null;
 let SHOTS_IMG = null;  // FineBI 截图
-let FULL_BOARD = null;  // FineBI 整页看板
 
 const DW = {
   tables: [
@@ -48,41 +45,24 @@ const BOARDS = [
 
 function prepareWarehouse() {
   const b = {};
-  // 镜 10
-  b.sqlite = word(10, "SQLite");
-  b.load = word(10, "装入");
-  b.mysql = word(10, "MySQL");
-  b.use = word(10, "供市场分析");
-  // 镜 11
-  b.wide = word(11, "样本表拆成");
-  b.center = word(11, "中心表");
-  b.summary = word(11, "汇总表");
-  b.dim = word(11, "维度表");
-  b.detail = word(11, "明细表");
-  b.web = word(11, "网页写入");
-  // 镜 12
-  b.batch = word(12, "一张表一个事务");
-  b.commit = word(12, "才提交");
-  b.read = word(12, "读了多少");
-  b.write = word(12, "写了多少");
-  b.drop = word(12, "丢了多少");
-  // 镜 13
-  b.view = word(13, "v_market");
-  b.latest = word(13, "只留最新一行");
-  b.truth = word(13, "有真值用真值");
-  b.est = word(13, "没有真值用估计值");
-  b.start = word(13, "起点");
-  // 镜 14
-  b.fine = word(14, "FineBI");
-  b.tier = word(14, "按销量分档");
-  b.small = word(14, "六成游戏");
-  b.big = word(14, "百万以上");
-  // 镜 15：六张图各挂在一句上
-  b.boards = [word(15, "十到二十美元"), word(15, "多人"), word(15, "卖得好的游戏常在"), word(15, "九、十月"), word(15, "耐玩"), word(15, "不同类型")];
+  // 镜 4-1
+  b.sqlite = word("4-1", "SQLite");
+  b.load = word("4-1", "装入");
+  b.mysql = word("4-1", "MySQL");
+  b.use = word("4-1", "供市场分析");
+  // 镜 4-2
+  b.wide = word("4-2", "样本表拆成");
+  b.center = word("4-2", "中心表");
+  b.summary = word("4-2", "汇总表");
+  b.dim = word("4-2", "维度表");
+  b.detail = word("4-2", "明细表");
+  b.web = word("4-2", "网页写入");
+  // 镜 4-6
+  b.fine = word("4-6", "FineBI");
+  b.few = word("4-6", "2.9%");
+  b.big = word("4-6", "69%");
+  b.mean = word("4-6", "近 28 倍");
   BW = b;
-  FULL_BOARD = new Image();
-  FULL_BOARD.src = "img/finebi-board.png";
-  IMAGES.push(FULL_BOARD);
   SHOTS_IMG = BOARDS.map((bd) => {
     const img = new Image();
     img.src = `img/${bd.file}`;
@@ -125,8 +105,8 @@ function cylinder(ctx, x, y, w, h, progress, color = COLOR.ink) {
 }
 
 function drawTwoDbs(ctx, t) {
-  if (!visible(10, t)) return;
-  const exit = exitOf(10, t);
+  if (!visible("4-1", t)) return;
+  const exit = exitOf("4-1", t);
   withExit(ctx, exit, () => {
     const L = 520;
     const R = 1400;
@@ -153,12 +133,12 @@ function drawTwoDbs(ctx, t) {
 // ---------- 镜 11：11 张表 ----------
 
 function drawSchema(ctx, t) {
-  if (!visible(11, t)) return;
-  const exit = exitOf(11, t);
+  if (!visible("4-2", t)) return;
+  const exit = exitOf("4-2", t);
   const { w, h } = DW.box;
   withExit(ctx, exit, () => {
     // 开头：一张宽表横在中间，念到“中心表”时收成中心那一格
-    const wide = ramp(t, s0(11), s0(11) + 0.5);
+    const wide = ramp(t, s0("4-2"), s0("4-2") + 0.5);
     const shrink = ease.inOutCubic(ramp(t, BW.center - 0.4, BW.center + 0.2));
     if (shrink < 1) {
       const ww = lerp(1200, w, shrink);
@@ -204,132 +184,6 @@ function drawSchema(ctx, t) {
   });
 }
 
-// ---------- 镜 12：事务和 etl_log ----------
-
-function drawLoad(ctx, t) {
-  if (!visible(12, t)) return;
-  const exit = exitOf(12, t);
-  withExit(ctx, exit, () => {
-    const a = s0(12) + 0.45;  // 等上一镜的 11 张表升出去再进
-    // 左边一列行从 SQLite 流进右边的暂存框（虚线），整批落完才在 COMMIT 时变成实线
-    const bx = 760;
-    const by = 170;
-    const bw = 620;
-    const bh = 330;
-    riseSegs(ctx, [mono("fact_price_history", 28)], bx, by - 22, ramp(t, a, a + 0.4));
-    const solid = ramp(t, BW.commit, BW.commit + 0.25);
-    ctx.save();
-    ctx.globalAlpha = ramp(t, a, a + 0.3);
-    ctx.strokeStyle = solid > 0 ? COLOR.acc : COLOR.dim;
-    ctx.lineWidth = solid > 0 ? 3 : 2;
-    if (solid <= 0) ctx.setLineDash([10, 8]);
-    ctx.strokeRect(bx, by, bw, bh);
-    ctx.restore();
-    // 一行一行飞进来：从左边的 SQLite 小圆柱出发
-    cylinder(ctx, 400, by + 80, 150, 170, ramp(t, a, a + 0.5));
-    riseSegs(ctx, [disp("SQLite", 30)], 400, by + 320, ramp(t, a + 0.1, a + 0.5), 0, "center");
-    const rows = 16;
-    const fillEnd = BW.commit - 0.15;
-    for (let i = 0; i < rows; i++) {
-      const at = BW.batch + ((fillEnd - BW.batch) * i) / rows;
-      const p = ease.outQuint(ramp(t, at, at + 0.35));
-      if (p <= 0) continue;
-      const tx = bx + 24;
-      const ty = by + 22 + i * 18.5;
-      const x = lerp(480, tx, p);
-      ctx.save();
-      ctx.globalAlpha = 0.35 + 0.45 * p + 0.2 * solid;
-      ctx.fillStyle = solid > 0 ? COLOR.ink : COLOR.dim;
-      ctx.fillRect(x, ty, bw - 48, 10);
-      ctx.restore();
-    }
-    // COMMIT：框变朱红实线，字从框里弹出来
-    const pop = spring(t - BW.commit, 2.4, 0.5);
-    if (pop > 0) {
-      ctx.save();
-      ctx.translate(bx + bw + 40, by + bh / 2);
-      ctx.scale(pop, pop);
-      drawSegs(ctx, [mono("COMMIT", 40, COLOR.acc, 700)], 0, 14);
-      ctx.restore();
-    }
-
-    // etl_log：表头三列，数字依次滚出来
-    const ly = 650;
-    const cols = [
-      { name: "读", n: 1146131, at: BW.read },
-      { name: "写", n: 1109092, at: BW.write },
-      { name: "丢", n: 37039, at: BW.drop, acc: true },
-    ];
-    riseSegs(ctx, [mono("etl_log", 28)], 400, ly, ramp(t, BW.read - 0.4, BW.read));
-    growLine(ctx, [[400, ly + 22], [1500, ly + 22]], ease.outQuint(ramp(t, BW.read - 0.3, BW.read + 0.3)), { color: COLOR.ink, width: 2 });
-    cols.forEach((c, i) => {
-      const x = 700 + i * 300;
-      riseSegs(ctx, [cjk(c.name, 26, c.acc ? COLOR.acc : COLOR.dim)], x, ly, ramp(t, c.at - 0.1, c.at + 0.3));
-      riseSegs(ctx, [num(rolled(c.n, ramp(t, c.at, c.at + 1.0)), 52, c.acc ? COLOR.acc : COLOR.ink)], x, ly + 90, ramp(t, c.at, c.at + 0.35));
-    });
-    riseSegs(ctx, [mono("fact_price_history", 22, COLOR.dim, 400)], 400, ly + 82, ramp(t, BW.read, BW.read + 0.4));
-  });
-}
-
-// ---------- 镜 13：v_market ----------
-
-// 三款真实游戏在 fact_sales 里的行（2026-11-28 查的）：留最新一行，有真值用真值，没有用估计值
-const VM_ROWS = [
-  { game: "Stardew Valley", rows: [["2018-07-01", "真值"], ["2022-05-15", "真值"]], pick: 1 },
-  { game: "Team Fortress 2", rows: [["2018-07-01", "真值"], ["2026-11-28", "估计"]], pick: 1 },
-  { game: "Half-Life 2", rows: [["2018-07-01", "真值"]], pick: 0 },
-];
-
-function drawMarket(ctx, t) {
-  if (!visible(13, t)) return;
-  const exit = exitOf(13, t);
-  withExit(ctx, exit, () => {
-    const x0 = 260;
-    const y0 = 260;
-    const rh = 58;
-    riseSegs(ctx, [mono("fact_sales", 28)], x0, y0 - 40, ramp(t, s0(13) + 0.1, s0(13) + 0.5));
-    riseSegs(ctx, [mono("v_market", 28, COLOR.acc)], 1180, y0 - 40, ramp(t, BW.view, BW.view + 0.4));
-    growArrow(ctx, [[960, 400], [1120, 400]], ramp(t, BW.view, BW.view + 0.5), { color: COLOR.acc, width: 3 });
-    let r = 0;
-    let out = 0;
-    VM_ROWS.forEach((g, gi) => {
-      g.rows.forEach((row, ri) => {
-        const y = y0 + r * rh;
-        const at = s0(13) + 0.3 + r * 0.12;
-        const kept = ri === g.pick;
-        // 念到“只留最新一行”：旧的那行变淡、划掉
-        const drop = kept ? 0 : ramp(t, BW.latest, BW.latest + 0.4);
-        ctx.save();
-        ctx.globalAlpha = 1 - 0.7 * drop;
-        riseSegs(ctx, [cjk(g.game, 24)], x0, y + 30, ramp(t, at, at + 0.35));
-        riseSegs(ctx, [num(row[0], 22, COLOR.dim, 500)], x0 + 300, y + 30, ramp(t, at + 0.05, at + 0.4));
-        const isTruth = row[1] === "真值";
-        riseSegs(ctx, [cjk(row[1], 22, isTruth ? COLOR.ink : COLOR.dim)], x0 + 480, y + 30, ramp(t, at + 0.1, at + 0.45));
-        ctx.restore();
-        if (drop > 0) growLine(ctx, [[x0 - 10, y + 22], [x0 + 560, y + 22]], ease.outQuint(drop), { color: COLOR.acc, width: 2 });
-        r += 1;
-        if (!kept) return;
-        // 右边：一款一行，sales 列标明来源，再贴档位
-        const oy = y0 + out * rh * 1.35 + 20;
-        const p = ramp(t, BW.latest + 0.4 + out * 0.15, BW.latest + 0.8 + out * 0.15);
-        riseSegs(ctx, [cjk(g.game, 24)], 1180, oy + 30, p);
-        const src = ramp(t, isTruth ? BW.truth : BW.est, (isTruth ? BW.truth : BW.est) + 0.4);
-        if (src > 0) {
-          ctx.save();
-          ctx.globalAlpha = ease.outQuint(src);
-          ctx.fillStyle = isTruth ? COLOR.ink : COLOR.dim;
-          ctx.fillRect(1460, oy + 10, 90, 26);
-          ctx.restore();
-          riseSegs(ctx, [cjk(isTruth ? "真值" : "估计", 18, COLOR.bgTop)], 1505, oy + 30, src, 0, "center");
-        }
-        out += 1;
-      });
-    });
-    riseSegs(ctx, numUnit(rolled(STORY.rec.board.before, ramp(t, BW.start - 0.3, BW.start + 0.8)), "款", 56, COLOR.acc), 1180, 760, ramp(t, BW.start - 0.3, BW.start + 0.1));
-    riseSegs(ctx, [cjk("一款一行", 24, COLOR.dim)], 1180, 806, ramp(t, BW.start - 0.2, BW.start + 0.2));
-  });
-}
-
 // ---------- 镜 14、15：FineBI ----------
 
 // 一张截图放在纸面上：白底、细边，宽 fitW、高不超过 fitH，中心在 (cx, cy)
@@ -372,90 +226,30 @@ function drawBoard(ctx, i, cx, cy, fitW, fitH, alpha, marks) {
   return r;
 }
 
-// 整页看板：左边一个窗口，看板从上往下滚过去；右边写 FineBI 和七组图。念到“按销量分档”前收走
-const FULL = { x: 380, y: 150, w: 760, h: 790 };
-function drawFullBoard(ctx, t) {
-  if (!visible(14, t) || t > BW.tier) return;
-  const img = FULL_BOARD;
-  if (!img.complete || !img.naturalWidth) return;
-  const enter = ease.outQuint(ramp(t, s0(14), s0(14) + 0.6));
-  const leave = ease.inCubic(ramp(t, BW.tier - 0.6, BW.tier - 0.1));
-  const h = (img.naturalHeight * FULL.w) / img.naturalWidth;
-  const scroll = ease.inOutCubic(ramp(t, BW.fine + 0.6, BW.tier - 0.9)) * (h - FULL.h);
-  ctx.save();
-  ctx.globalAlpha = enter * (1 - leave);
-  ctx.translate(0, (1 - enter) * 60 - leave * 60);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(FULL.x - 16, FULL.y - 16, FULL.w + 32, FULL.h + 32);
-  ctx.strokeStyle = COLOR.line;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(FULL.x - 16, FULL.y - 16, FULL.w + 32, FULL.h + 32);
-  ctx.beginPath();
-  ctx.rect(FULL.x, FULL.y, FULL.w, FULL.h);
-  ctx.clip();
-  ctx.drawImage(img, FULL.x, FULL.y - scroll, FULL.w, h);
-  ctx.restore();
-  const x = 1340;
-  const gone = leave;
-  riseSegs(ctx, [disp("FineBI", 72, COLOR.acc)], x, 420, ramp(t, BW.fine, BW.fine + 0.4), gone);
-  riseSegs(ctx, [cjk("Steam 市场看板", 30, COLOR.dim)], x, 490, ramp(t, BW.fine + 0.2, BW.fine + 0.6), gone);
-  riseSegs(ctx, numUnit("7", "组图", 56), x, 620, ramp(t, BW.fine + 1.2, BW.fine + 1.6), gone);
-}
-
+// 镜 4-6：销量分档截图推进来，念到“69%”框出最右一段；右栏四个数
 function drawTier(ctx, t) {
-  if (!visible(14, t) || t < BW.tier - 0.6) return;
-  const exit = exitOf(14, t);
-  const enter = ease.outQuint(ramp(t, BW.tier - 0.6, BW.tier));
-  withExit(ctx, exit, () => {
+  if (!visible("4-6", t)) return;
+  const enter = ease.outQuint(ramp(t, s0("4-6") + 0.3, s0("4-6") + 0.9));
+  withExit(ctx, exitOf("4-6", t), () => {
+    riseSegs(ctx, [disp("FineBI", 40, COLOR.acc)], 120, 150, ramp(t, BW.fine, BW.fine + 0.4));
     ctx.save();
-    ctx.translate(0, (1 - enter) * 60);
-    // 念到“百万以上”时，前一个焦点（1 万以下）的框退成灰
-    const marks = BOARDS[0].marks.map((m) => ({ mark: m.key === "small" && t >= BW.big ? { ...m, dim: true } : m, p: ramp(t, BW[m.key], BW[m.key] + 0.5) }));
-    drawBoard(ctx, 0, 720, 520, 1060, 760, enter, marks);
+    ctx.translate((1 - enter) * 200, 0);
+    drawBoard(ctx, 0, 700, 560, 1180, 740, enter, [{ mark: BOARDS[0].marks[1], p: ramp(t, BW.big, BW.big + 0.5) }]);
     ctx.restore();
-    // 右栏：两组“占游戏｜占玩家”
-    const x = 1340;
-    riseSegs(ctx, [num("59%", 64)], x, 390, ramp(t, BW.small, BW.small + 0.4));
-    riseSegs(ctx, [cjk("游戏", 22, COLOR.dim)], x + 160, 390, ramp(t, BW.small + 0.1, BW.small + 0.5));
-    riseSegs(ctx, [num("0.9%", 40, COLOR.dim)], x, 446, ramp(t, BW.small + 0.6, BW.small + 1.0));
-    riseSegs(ctx, [cjk("销量", 22, COLOR.dim)], x + 160, 446, ramp(t, BW.small + 0.7, BW.small + 1.1));
-    riseSegs(ctx, [num("2.9%", 40, COLOR.dim)], x, 620, ramp(t, BW.big, BW.big + 0.4));
-    riseSegs(ctx, [cjk("游戏", 22, COLOR.dim)], x + 160, 620, ramp(t, BW.big + 0.1, BW.big + 0.5));
-    riseSegs(ctx, [num("69%", 64, COLOR.acc)], x, 700, ramp(t, BW.big + 0.6, BW.big + 1.0));
-    riseSegs(ctx, [cjk("销量", 22, COLOR.acc)], x + 160, 700, ramp(t, BW.big + 0.7, BW.big + 1.1));
-  });
-}
-
-// 镜 15：其余六张，一张接一张从右边推进来，停住时框出要看的地方，右下角一个词
-function drawBoards(ctx, t) {
-  if (!visible(15, t)) return;
-  const exit = exitOf(15, t);
-  withExit(ctx, exit, () => {
-    for (let k = 0; k < 6; k++) {
-      const i = k + 1;
-      const at = BW.boards[k] - 0.45;
-      const next = k < 5 ? BW.boards[k + 1] - 0.45 : Infinity;
-      // 上一张先往左整张推出画面，下一张从右边整张推进来，两张不叠在一起
-      const inP = ease.outQuint(ramp(t, at + 0.2, at + 0.75));
-      const outP = ease.inCubic(ramp(t, next - 0.25, next + 0.2));
-      if (inP <= 0 || outP >= 1) continue;
-      const cx = 820 + (1 - inP) * 1200 - outP * 1300;
-      const marks = BOARDS[i].marks.map((m, j) => ({ mark: m, p: ramp(t, at + 0.8 + j * 0.3, at + 1.3 + j * 0.3) }));
-      drawBoard(ctx, i, cx, 500, 1180, 720, 1, marks);
-      // 右边一个词，跟着这张图进出
-      riseSegs(ctx, [disp(BOARDS[i].label, 52, COLOR.acc)], 1520, 520, ramp(t, at + 0.7, at + 1.1), ramp(t, next - 0.3, next));
-    }
+    const x = 1400;
+    riseSegs(ctx, [cjk("100 万以上", 24, COLOR.dim)], x, 320, ramp(t, BW.few, BW.few + 0.4));
+    riseSegs(ctx, [num("2.9%", 56)], x, 390, ramp(t, BW.few + 0.1, BW.few + 0.5));
+    riseSegs(ctx, [cjk("销量", 24, COLOR.acc)], x, 480, ramp(t, BW.big, BW.big + 0.4));
+    riseSegs(ctx, [num("69%", 72, COLOR.acc)], x, 560, ramp(t, BW.big + 0.1, BW.big + 0.5));
+    riseSegs(ctx, [cjk("平均数 ", 24, COLOR.dim), num("15.2 万", 40)], x, 700, ramp(t, BW.mean, BW.mean + 0.4));
+    riseSegs(ctx, [cjk("中位数 ", 24, COLOR.dim), num("5471", 40)], x, 770, ramp(t, BW.mean + 0.3, BW.mean + 0.7));
   });
 }
 
 function drawWarehouse(ctx, chart, t) {
   drawTwoDbs(ctx, t);
   drawSchema(ctx, t);
-  drawLoad(ctx, t);
-  drawMarket(ctx, t);
-  drawFullBoard(ctx, t);
   drawTier(ctx, t);
-  drawBoards(ctx, t);
 }
 
-PARTS.push({ first: 10, last: 15, prepare: prepareWarehouse, draw: drawWarehouse });
+PARTS.push({ first: "4-1", last: "4-7", prepare: prepareWarehouse, draw: drawWarehouse });
