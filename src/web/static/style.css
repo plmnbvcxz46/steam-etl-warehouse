@@ -122,6 +122,7 @@ body.res #search{transform:translate3d(-50%,-12vh,-900px);opacity:0;filter:blur(
 @keyframes sink{from{opacity:0;transform:translateY(-12px)}}
 .cand{position:relative;display:flex;width:100%;align-items:baseline;justify-content:space-between;gap:16px;padding:10px 18px;text-align:left;
   color:var(--wi);font-family:var(--f-num);font-size:18px;font-weight:500;transition:background-color .15s ease,color .15s ease}
+.cand .cz{display:block;margin-top:3px;font-family:var(--f-zh);font-size:15px;font-weight:400;color:var(--wi-2)}
 .cand .ci{font-size:13px;font-weight:400;color:var(--wi-2);font-variant-numeric:tabular-nums}
 /* 选中：整行提亮加左侧白条，不用黄色（黄色只表示估算） */
 .cand::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--wi);opacity:0;transition:opacity .15s ease}

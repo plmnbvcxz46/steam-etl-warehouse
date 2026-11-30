@@ -2068,7 +2068,7 @@ flowchart TB
 
 ### 19.2 先查 MySQL
 
-点开之前要先找到这款游戏的 appid。搜索框里打名字或 appid，候选分两步出：先列数仓 `dim_game` 里名字模糊匹配的（评测多的排前，约 0.1 秒）；再问 Steam 商店的搜索接口（`/api/storesearch`），补上数仓里还没有的（3 秒左右）。11-30 打"Obscur"：数仓先出 Camera Obscura、Obscure 等 6 款，Steam 再补 4 款，排头是光与影：33号远征队（1903340）。打的是 appid 就不问 Steam，回车直接查。Steam 接口按中文名、英文名都能搜，比如打"双人成行"能找到 1426210；中文名要 Steam 上有官方中文名才搜得到。
+点开之前要先找到这款游戏的 appid。搜索框里打名字或 appid，候选分两步出：先列数仓 `dim_game` 里名字模糊匹配的（评测多的排前，约 0.1 秒）；再问 Steam 商店的搜索接口（`/api/storesearch`），补上数仓里还没有的（3 秒左右）。Steam 那一步英文、中文各问一次，按 appid 合并，有官方中文名的配上中文名，候选栏刷新成中英双名。11-30 打"Baldur"：数仓先出 Baldur's Gate: Enhanced Edition 等 2 款（只有英文名），Steam 再补 8 款，排头是 Baldur's Gate 3 / 博德之门3（1086940）。打的是 appid 就不问 Steam，回车直接查。Steam 接口按中文名、英文名都能搜，比如打"双人成行"能找到 1426210；中文名要 Steam 上有官方中文名才搜得到。
 
 网页拿 appid 去 MySQL 找这款今天的 `query` 样本：`dim_game` 连 `fact_sales`，条件是 `split = 'query'`、截止日是今天（UTC）。
 
