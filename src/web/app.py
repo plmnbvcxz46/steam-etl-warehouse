@@ -26,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 
 import joblib
@@ -305,27 +306,63 @@ STEPS = [
 ]
 
 
+ETL_LOCK_PATH = DB_PATH.parent / "live_query.lock"
+
+
+@contextmanager
+def etl_lock():
+    """现场查询要写 SQLite 再装数仓，同一时刻只能跑一个。网页和 MCP 是两个进程，用文件锁排队。"""
+    with open(ETL_LOCK_PATH, "a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+
+            f.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            f.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def run_job(appid):
     job = JOBS[appid]
     try:
-        for i, cmd in enumerate(STEPS):
-            job["step"] = i
-            args = [*cmd, str(appid)]
-            result = subprocess.run(
-                args, cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-            )
-            if result.returncode != 0:
-                # query 不是游戏时用 sys.exit 给原因，打在 stderr 最后一行
-                reason = (result.stderr.strip().splitlines() or ["失败"])[-1]
-                logger.error("现场查询 %s 第 %d 步失败：%s", appid, i, result.stderr[-2000:])
-                job.update(state="error", error=reason)
-                return
-        job.update(step=len(STEPS), state="done")
-        board.refresh_in_background()  # 这款进了 v_market，看板跟着重算
+        with etl_lock():
+            _run_steps(appid, job)
     except Exception as error:
         logger.exception("现场查询 %s 出错", appid)
         job.update(state="error", error=f"{type(error).__name__}: {error}")
+
+
+def _run_steps(appid, job):
+    for i, cmd in enumerate(STEPS):
+        job["step"] = i
+        args = [*cmd, str(appid)]
+        result = subprocess.run(
+            args, cwd=PROJECT_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        if result.returncode != 0:
+            # query 不是游戏时用 sys.exit 给原因，打在 stderr 最后一行
+            reason = (result.stderr.strip().splitlines() or ["失败"])[-1]
+            logger.error("现场查询 %s 第 %d 步失败：%s", appid, i, result.stderr[-2000:])
+            job.update(state="error", error=reason)
+            return
+    job.update(step=len(STEPS), state="done")
+    board.refresh_in_background()  # 这款进了 v_market，看板跟着重算
 
 
 @app.post("/api/query/<int:appid>")

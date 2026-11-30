@@ -72,6 +72,13 @@ python -m model.query <appid>                 # 现场采这一款、重跑清�
 python -m etl.warehouse                     # 建表、把 steam.db 装进 steam_dw、建 5 个视图，每张表的读写丢行数记进 etl_log
 ```
 
+网页和 MCP（要先装好数仓）：
+
+```bash
+python -m web                               # 网页，浏览器打开 http://127.0.0.1:5000
+claude mcp add steam-sales -- python -m web.mcp_server   # 在 Claude Code 里注册 MCP：搜索、单款和批量估算、反馈审核
+```
+
 ## 估算部分的成绩
 
 - **数据**：商店信息、评测计数、评测抽样、价格历史、在线人数（SteamCharts）已采集并清洗。样本表的训练集是 2018 年的 11716 款，信号 A 的四类特征都已算好。

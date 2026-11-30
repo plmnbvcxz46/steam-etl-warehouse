@@ -9,3 +9,4 @@ pytest
 python-dotenv
 pymysql
 flask
+mcp>=2.0  # web.mcp_server：给 AI 助手的 MCP 服务
