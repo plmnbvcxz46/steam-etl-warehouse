@@ -1,6 +1,6 @@
 #!/bin/bash
 # 拼成片：01 背景、02 爬取（script.md 镜 1–9，镜 6、9 后面各插一个代码镜 C1、C2）
-# → 03 建模预测（script.md 第三板块，跳过原片镜 25）
+# → 03 建模预测（script.md 第三板块，原片镜 1–24，跳过镜 25）
 # → 04 数仓（script.md 镜 10–15，镜 11、12 后面各插代码镜 C3、C4）
 # → 05 查询（script.md 镜 16–20 的纸面，叠上网页录屏；还没录时先不拼这一块）。
 # 插代码镜的位置要和 render.mjs 里的 cuts（这几镜不在下一镜开头退场）一致。
@@ -9,7 +9,7 @@
 # 先录好（在 video/build 里）：
 #   node ../tools/render.mjs . 1-20 --script     （镜 16–20 要先跑 record.mjs，见它开头；没录时先录 1-15）
 #   node ../tools/render.mjs . 1-4 --code
-#   node ../tools/render.mjs . 1-28 --skip 25
+#   node ../tools/render.mjs . 1-24
 # 再跑：bash ../tools/assemble.sh .
 set -euo pipefail
 BUILD=$(realpath "$1")
@@ -38,7 +38,7 @@ s2() { for n in "$@"; do ORDER+=("shots2/shot$n"); done; }
 s3() { for n in "$@"; do ORDER+=("shots3/shot$n"); done; }
 s1() { for n in "$@"; do ORDER+=("shots/shot$n"); done; }
 s2 01 02 03 04 05 06; s3 01; s2 07 08 09; s3 02
-s1 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 26 27 28
+s1 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24
 s2 10 11; s3 03; s2 12; s3 04; s2 13 14 15
 if [ -n "$QUERY" ]; then s2 16 17 18 19 20; fi
 
