@@ -7,6 +7,7 @@
   dim_game_tag 和 3 张明细表没有别的表指向它们，整张删掉重装（--appid 时只删这一款）。
 - query 样本按 SQLite 对齐：一款只留一个，SQLite 里已经没有的旧样本连同评测、汇总、估算一起删；
   --appid 时这一款的 query 样本全删了重插，estimate 回到空，网页打开时重算。
+- 市场（v_market）只看 estimate：训练、校准样本的 estimate 装载时用真值占位，从空库建也有完整的市场。
 - 对不上外键的行不装，原因和行数记进 etl_log 和日志，不静默丢。
 """
 
@@ -250,15 +251,29 @@ def drop_stale_queries(cur, ctx, sqlite_ids):
     return len(stale)
 
 
+def fill_placeholders(cur, ctx):
+    """训练、校准样本的 estimate 用真值占位，返回改了几行。
+
+    市场（v_market）只看 estimate。这些游戏还没重新预测，真值是过去某天的实测，当作一份落后的预测，
+    网页查询和定期更新会换成今天的预测（DEVELOPMENT 11.1）。query 样本的 estimate 是网页写的，不动。
+    """
+    sql = "UPDATE fact_sales SET estimate = truth_value WHERE split IN ('train', 'calib') AND truth_value IS NOT NULL"
+    cur.execute(*only(ctx, sql, placeholder="%s"))
+    return cur.rowcount
+
+
 def load_fact_sales(src, cur, ctx):
     rows = src.execute(*only(ctx, f"SELECT {', '.join(SALES_COLUMNS)} FROM cleaned_samples")).fetchall()
     drop_stale_queries(cur, ctx, {row[0] for row in rows if row[3] == "query"})
     dropped = Counter()
-    # estimate 是网页写的，不在列里，所以不会被动；SQLite 里真值为空时保留 MySQL 里已有的真值
+    # estimate 不在列里，有就更新时不会冲掉网页写的预测，占位在下面另写；SQLite 里真值为空时保留 MySQL 里已有的真值
     on_duplicate = update_all(SALES_COLUMNS, {"sample_id", "truth_value"})
     on_duplicate += ", truth_value = COALESCE(new.truth_value, fact_sales.truth_value)"
     known = keep_known(rows, ctx["appids"], dropped, key=lambda row: row[1])
     written = insert_rows(cur, "fact_sales", SALES_COLUMNS, known, on_duplicate)
+    filled = fill_placeholders(cur, ctx)
+    if filled:
+        logger.info("fact_sales：%d 行训练、校准样本的 estimate 用真值占位", filled)
     return len(rows), written, dropped
 
 

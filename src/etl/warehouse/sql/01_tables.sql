@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS fact_sales (
     cutoff_date    DATE                            NOT NULL,
     split          ENUM ('train', 'calib', 'query') NOT NULL,
     truth_value    BIGINT UNSIGNED,  -- query 行先为空，反馈核实采纳后写进来
-    estimate       BIGINT UNSIGNED,  -- 预测销量，网页写入，只有 query 行有
+    estimate       BIGINT UNSIGNED,  -- 预测销量：query 行由网页写入，train、calib 行装载时用真值占位
     total_reviews  INT UNSIGNED                    NOT NULL,
     game_age_years DOUBLE                          NOT NULL,
     PRIMARY KEY (sample_id),
