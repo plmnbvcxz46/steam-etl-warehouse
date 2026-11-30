@@ -1486,17 +1486,17 @@ flowchart TB
 
 11 张表里用到 8 张。另外 3 张：`fact_estimate`、`fact_feedback` 是网页写入的预测和反馈，不属于市场分析，用在网页那边：采纳一条反馈，要在一个事务里同时改 `fact_feedback` 的状态和 `fact_sales` 的真值；`fact_feedback.appid` 是指向 `dim_game` 的外键，反馈挂在游戏上，样本被覆盖也还在。`fact_review_summary` 里的好评率、Steam 内购买占比看过，规律不干净，没画。
 
-视图只输出图要用的列。款数用 `appid` 数；`sales_source` 只留在 `v_market`，下游视图不带；上架年数在 `v_market` 里带上，下游不用再连一次 `fact_sales`。
+视图只输出图要用的列。款数用 `appid` 数；上架年数在 `v_market` 里带上，下游不用再连一次 `fact_sales`。
 
 ### 17.1 视图 v_market
 
-视图是存在 MySQL 里的一条查询，自己不存数据，FineBI 每次读它，它就现查一遍 `fact_sales`。新游戏写进来、反馈核实了真值，看板一刷新就带上了，不用重新装载。
+视图是存在 MySQL 里的一条查询，自己不存数据，FineBI 每次读它，它就现查一遍 `fact_sales`。网页写进来新的预测，看板一刷新就带上了，不用重新装载。
 
-`v_market` 就是"市场"：一款游戏一行，分析的图都从它出发。
+`v_market` 就是"市场"：一款游戏一行，销量是这款最新的一份预测，分析的图都从它出发。逐款重新采集来不及，还没重新预测的游戏先用真值占位，日期是真值的截止日，当作一份落后的预测；网页查询和定期更新会一款款换成今天的预测。
 
 ```mermaid
 flowchart LR
-    S[("fact_sales<br/>一个样本一行")] --> A["只取有真值<br/>或预测值的行"] --> B["同一款游戏<br/>只留最新一行"] --> C["销量：有真值用真值<br/>没有用预测值<br/>贴上档位"] --> V["v_market<br/>一款游戏一行"]
+    S[("fact_sales<br/>一个样本一行")] --> A["只取有预测值的行"] --> B["同一款游戏<br/>只留最新一行"] --> C["销量：预测值<br/>贴上档位"] --> V["v_market<br/>一款游戏一行"]
     classDef sales fill:#d8f0d8,stroke:#3a7a3a
     class S,V sales
 ```
@@ -1505,19 +1505,18 @@ flowchart LR
 |---|---|
 | `sample_id`、`appid`、`cutoff_date` | 从 `fact_sales` 原样带过来，下游视图连表用 |
 | `game_age_years` | 截止日时上架几年，图 4、图 5 用它过滤 |
-| `sales` | 销量：有真值用真值，没有用预测值 |
-| `sales_source` | 这一行是真值还是预测值 |
+| `sales` | 销量：预测值（`estimate`），没重新预测的是真值占位 |
 | `sales_tier` | 档位名，如"1 万以下" |
 | `sales_tier_no` | 档位序号 1–6，FineBI 默认按文字排序，靠它排对 |
 
 ```sql
 CREATE VIEW v_market AS
 WITH latest AS (
-    SELECT s.*, COALESCE(truth_value, estimate) AS sales,
+    SELECT s.*, estimate AS sales,
            ROW_NUMBER() OVER (PARTITION BY appid
                               ORDER BY cutoff_date DESC) AS rn
     FROM fact_sales s
-    WHERE truth_value IS NOT NULL OR estimate IS NOT NULL
+    WHERE estimate IS NOT NULL
 ),
 tiered AS (
     SELECT l.*,
@@ -1531,7 +1530,6 @@ tiered AS (
     WHERE rn = 1
 )
 SELECT sample_id, appid, cutoff_date, game_age_years, sales,
-       IF(truth_value IS NOT NULL, '真值', '预测值') AS sales_source,
        ELT(sales_tier_no, '1 万以下', '1–5 万', '5–10 万',
            '10–50 万', '50–100 万', '100 万以上') AS sales_tier,
        sales_tier_no
@@ -1540,7 +1538,7 @@ FROM tiered;
 
 `ELT(n, …)` 取后面第 n 个字符串。档位的分界只在 `CASE` 里写一遍，档名按序号取，改分界时不会对错位。后面几个视图的档都这么写。
 
-11-28 有 11804 行：11797 行是真值，7 行是网页查询写进来的预测值（Counter-Strike 2、Left 4 Dead 2、Hollow Knight 等）。
+11-30 有 11804 行：11794 行是真值占位，10 行是网页查询写进来的今天的预测（Counter-Strike 2、Left 4 Dead 2、Hollow Knight 等）。
 
 ### 17.2 数据集 价格
 
@@ -1777,7 +1775,7 @@ FineBI 读 MySQL 里的视图和 FineBI 自助数据集，画销量和各个维�
 | 18.6 游玩时长 | 做多耐玩 | 折线图 |
 | 18.7 语言 | 先做哪种语言 | 热力图 |
 
-**口径**：所有游戏合在一起当作整个市场，不区分截止日。市场里既有真值，也有网页预测出来的预测值；预测值经反馈核实后换成真值。这些数来自不同日期，单看某一款会有偏差；但项目在运行：新游戏写进样本、网页反馈采纳的真值，都会让市场越来越大、真值越来越多，看板会逐渐被校准。
+**口径**：所有游戏合在一起当作整个市场，每款取最新的一份预测。逐款重新采集来不及，还没重新预测的先用真值占位，当作一份落后的预测；网页查询和定期更新会一款款换成今天的预测。反馈采纳的真值不直接进市场，回流去校准模型，模型变准后新的预测才改变市场。
 
 ### 18.1 销量分档
 
@@ -2165,7 +2163,7 @@ flowchart LR
 2. **套冻结模型**：信号 A（树模型按特征估出的 k）和信号 B（在线总小时 ÷ 人均时长 ÷ 评测数）按评测数所在的档加权融合成 k，估计销量 = 评测数 × k。Stardew：105.4 万条评测 × k 56.7 ≈ **5976 万份**，80% 区间 3554 万～1.02 亿份，置信"高"。
 3. **写回数仓**：第一次打开时，在一个事务里把估计值写进 `fact_sales.estimate`，把区间、置信标签、两路信号写进 `fact_estimate`。
 
-写进 `fact_sales` 以后，`v_market` 现查就带上了它，不用重新装载：FineBI 刷新就能看到这款；网页市场看板在后台重算一遍（约 1 分钟），算完再打开就能看到。
+估算写进 `fact_sales` 以后，`v_market` 现查就带上了它，不用重新装载：FineBI 刷新就能看到这款；网页市场看板在后台重算一遍（约 1 分钟），算完再打开就能看到。
 
 **结论**：点一次查询，就是一次只针对一款游戏的 ETL：采集只联网采这一款，清洗只重算这一款，装载只写这一款。整趟约 10 秒；最早三步都是整库重跑，要 4.5 分钟。
 
@@ -2178,7 +2176,6 @@ flowchart LR
     W[网页反馈] -- 待核实 --> FB[(fact_feedback)]
     A[管理员] -- 采纳 / 驳回 --> FB
     FB -- 采纳且带真值：同一事务 --> FS[(fact_sales<br/>truth_value)]
-    FS --> V[v_market<br/>预测值换成真值]
     FB -- 提交后回流 --> R[(SQLite<br/>raw_truth_manual)]
     FB -- 提交后回流 --> CSV[手填真值表<br/>sales_truth_manual.csv]
     R & CSV -. 记一行 .-> L[(etl_log)]
@@ -2192,7 +2189,7 @@ flowchart LR
 
 只给偏高、偏低这种评价、没给数的反馈，采纳只改状态。
 
-**验证**：用 Terraria 试过一遍。提交一条"偏低，实测 6000 万"，采纳后 `fact_sales` 这款 `query` 样本的真值变成 6000 万，`v_market` 里它从"预测值"变成"真值"（估算 7554 万），SQLite、CSV 各多一行，`etl_log` 记"反馈 #2 回流：105600 2026-11-28 60000000 份"。试完撤掉了。
+**验证**：用 Terraria 试过一遍。提交一条"偏低，实测 6000 万"，采纳后 `fact_sales` 这款 `query` 样本的真值变成 6000 万（估算 7554 万，`v_market` 里仍是估算），SQLite、CSV 各多一行，`etl_log` 记"反馈 #2 回流：105600 2026-11-28 60000000 份"。试完撤掉了。
 
 **结论**：反馈从网页进 MySQL，审核后再流回 SQLite，下一轮清洗、装载又回到数仓，数据流上的回路闭合了。
 

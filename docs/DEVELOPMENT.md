@@ -634,7 +634,7 @@ flowchart LR
 - 若未提供 `claimed_value`（仅定性反馈）：仅将 `fact_feedback.status` 更新为 `采纳`，不改真值也不回流。
 - 若提供了 `claimed_value`：
   - **MySQL 侧（同一事务）**：将 `fact_feedback.status` 更新为 `采纳`。若 `report_date` 等于这款 `query` 样本的 `cutoff_date`，同时更新这个样本的 `fact_sales.truth_value`；若不等于（历史日期快照，或样本已被覆盖），不动 `query` 样本的 `truth_value`（避免旧销量配新评测数造成时间错位），仅在 `fact_sales` 恰好已有 `(appid, report_date)` 这一行时顺手更新该行。
-  - **SQLite 回流与日志**：按 `(appid, report_date)` 写入 SQLite 的 `raw_truth_manual`（`INSERT OR REPLACE`）并同步追加到 `data/source/sales_truth_manual.csv`（防止下次 `python -m etl.crawler` 整表覆盖丢失），同时向 `etl_log` 写入一条回流记录（成功/失败及摘要）。后续重跑 `crawler → pipeline → warehouse` 时，历史快照会自动补齐该日期的特征并作为 `calib` 样本入仓。
+  - **SQLite 回流与日志**：按 `(appid, report_date)` 写入 SQLite 的 `raw_truth_manual`（`INSERT OR REPLACE`）并同步追加到 `data/source/sales_truth_manual.csv`（防止下次 `python -m etl.crawler` 整表覆盖丢失），同时向 `etl_log` 写入一条回流记录（成功/失败及摘要）。后续重跑 `crawler → pipeline → warehouse` 时，历史快照会自动补齐该日期的特征并作为 `calib` 样本入仓，用来重新校准模型。真值不进 `v_market`：市场只看预测值，模型校准后的新预测才改变市场。
 
 ### 10.5 运维表
 
@@ -646,15 +646,15 @@ flowchart LR
 
 ## 11. 视图
 
-FineBI 读视图，原始表只在自助数据集里连进来。视图现查底下的表，新样本和核实过的真值不用重新装载就能进看板。需要窗口函数、对 170 万行的 `fact_review` 求中位数、或者分好几步才能算出来的，写成 SQL 视图，一共 5 个。只是连几张表再分组的，FineBI 自己能做，不写视图，在 FineBI 里用自助数据集建在 `v_market` 加原始表上（见 11.2）。
+FineBI 读视图，原始表只在自助数据集里连进来。视图现查底下的表，网页写进来的新预测不用重新装载就能进看板。需要窗口函数、对 170 万行的 `fact_review` 求中位数、或者分好几步才能算出来的，写成 SQL 视图，一共 5 个。只是连几张表再分组的，FineBI 自己能做，不写视图，在 FineBI 里用自助数据集建在 `v_market` 加原始表上（见 11.2）。
 
 ### 11.1 五个视图
 
-视图只输出图要用的列：款数用 `appid` 数，`sales_source` 只留在 `v_market`。分档的序号用 `CASE` 算一次，档名用 `ELT(序号, …)` 按序号取，分界只写一遍。
+视图只输出图要用的列：款数用 `appid` 数。分档的序号用 `CASE` 算一次，档名用 `ELT(序号, …)` 按序号取，分界只写一遍。
 
 | 视图 | 一行是 | 字段 | 规则 |
 | --- | --- | --- | --- |
-| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`cutoff_date`、`game_age_years`、`sales`、`sales_source`（真值 / 预测值）、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有真值或预测值的行；同一款游戏只留截止日最新的一行；`sales` 有真值用真值，没有用预测值；按 1 万、5 万、10 万、50 万、100 万切成六档。`sample_id`、`cutoff_date`、`game_age_years` 给下游视图连表和过滤用 |
+| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`cutoff_date`、`game_age_years`、`sales`、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有预测值（`estimate`）的行；同一款游戏只留截止日最新的一行；`sales` 就是这一行的 `estimate`，真值不进市场；还没重新预测的游戏，真值样本的 `estimate` 先用真值占位，`cutoff_date` 是真值的截止日，相当于一份落后的预测，网页查询和定期更新（12.3）会换成今天的预测；按 1 万、5 万、10 万、50 万、100 万切成六档。`sample_id`、`cutoff_date`、`game_age_years` 给下游视图连表和过滤用 |
 | `v_discount` | 市场里打过折的一款付费游戏 | `appid`、`sales`、`game_age_years`、`discounts_per_year`（一年打几次折）、`avg_cut`（打折时平均降价，%）、`freq_tier`、`freq_tier_no`、`cut_tier`、`cut_tier_no` | 从 `fact_price_history` 取截止日前的各段价格：`LAG` 找出从不打折变成打折的段，次数除以有价格记录的年数，最少按半年算；打折段的降价按天数加权平均，跨截止日的段只算到截止日。上架年数从 `v_market` 带过来，连 `fact_price_summary` 只留原价大于 0 的；从没打过折的不进来。次数按 2、4、8 次切四档，降价按 30%、50%、75% 切四档。"上架 2–6 年"在 FineBI 里过滤 |
 | `v_season` | 一年里的一个月 | `yr`、`mon`、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
 | `v_playtime` | 市场里带时长的评测至少 20 条的一款游戏 | `appid`、`sales`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。建模用的是按段加权的中位数，加权要用每段评测总数，没装进数仓，这里算普通中位数；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。只留评测至少 20 条的：评测太少，时长的中位数靠不住。这条写在视图里，FineBI 组件里过滤不了明细行 |
@@ -672,7 +672,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 
 ### 11.3 看板的取舍
 
-- **市场口径**：所有游戏合成一个市场，不分截止日，真值和预测值都算。网页查得越多、采纳的真值越多，市场越大、越接近实际，所以网页查出来的 `query` 样本（比如 Counter-Strike 2）留在 `v_market` 里。
+- **市场口径**：所有游戏合成一个市场，每款取最新的一份预测。逐款重新采集来不及，没重新预测的先用真值占位，这是设计上接受的妥协：真值是过去某天的实测，当作一份落后的预测。网页查询和定期更新会一款款换成今天的预测，网页查出来的 `query` 样本（比如 Counter-Strike 2）留在 `v_market` 里。
 - **维度**：只用开发者能决定的。上架月份可以，上架年份不用。
 - **图形**：不用双轴图。两种量要么换图形（气泡、树图面积加颜色），要么上下两张共用横轴（上架月份）。图上不写括号和解释，款数放在悬停里。价格档不画每款一个点，标签不并"其他"。
 - **颜色**：统一用蓝，同一把尺子量七个决定。价格档里免费用灰；语言图里"不太玩"用橙；打折图里不到 30 款的格子置灰。
@@ -687,7 +687,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 
 ### 12.1 市场看板
 
-首页往下拉是市场看板：分界线降到底部，上半区露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 18 节）。数据由 `src/web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`src/web/static/board.js`；ECharts 5.5.1 下载在 `src/web/static/vendor/`，没网也能画），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
+首页往下拉是市场看板：分界线降到底部，上半区露出 7 张市场图，口径和 FineBI 看板一样（讲稿第 18 节）。数据由 `src/web/board.py` 从 MySQL 的视图现算，页面用 ECharts 画（`src/web/static/board.js`；ECharts 5.5.1 下载在 `src/web/static/vendor/`，没网也能画），鼠标移上去显示款数、中位数、玩家合计。算一趟约 1 分钟（主要花在 `v_playtime`），所以不在打开页面时算：网页启动时算一次，之后每次现场查询或定期更新装进 MySQL 后在后台重算，看板右上角写着款数和算好的时间。
 
 ### 12.2 接口
 
@@ -703,12 +703,13 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 | `GET /api/recent` | 最近查过的 5 款（`query` 样本，新的在前），首页上半区列出来，点了直接打开 | 读 `fact_sales`、`dim_game`、`fact_estimate` |
 | `GET`、`POST`、`DELETE /api/admin` | 管理员登录状态、登录、退出。只有一个管理员，密码在 `.env` 的 `ADMIN_PASSWORD`，登录状态记在 Flask 签了名的 cookie 里 | — |
 | `GET /api/admin/feedback` | 反馈列表，待核实的在前，最多 50 条（要登录） | 读 `fact_feedback`、`dim_game` |
-| `POST /api/admin/feedback/<id>` | 采纳或驳回一条待核实的反馈（要登录），规则见 10.4，代码在 `src/web/review.py`。写进真值后看板在后台重算 | 写 `fact_feedback`、`fact_sales`、`etl_log`；回流写 SQLite 的 `raw_truth_manual` 和 `data/source/sales_truth_manual.csv` |
+| `POST /api/admin/feedback/<id>` | 采纳或驳回一条待核实的反馈（要登录），规则见 10.4，代码在 `src/web/review.py`。真值不进市场，看板不用重算 | 写 `fact_feedback`、`fact_sales`、`etl_log`；回流写 SQLite 的 `raw_truth_manual` 和 `data/source/sales_truth_manual.csv` |
 
 ### 12.3 估算和单款查询
 
 - **只估今天**：打开一款游戏取它的 `query` 样本；没有，或者不是今天（UTC）采的，就现场查询一次，覆盖旧样本。`train`、`calib` 样本的真值是历史快照，不上网页。
 - **估算现算**：每次打开都用冻结模型重算（几毫秒），模型页要的两路信号、权重、区间倍数一起给出。`query` 样本第一次算出来时写进 `fact_sales.estimate` 和 `fact_estimate`（一个事务），之后就进了 `v_market` 和看板。
+- **定期更新**：网页开着时后台每 60 秒挑 `v_market` 里截止日最旧、不是今天的一款（多数是真值占位的），走一遍和现场查询一样的两步，再写入估算，看板跟着重算。一次只更新一款；有人正在现场查询就等下一轮。查询失败的（下架、不是游戏）这次启动里不再挑。
 - **在线人数有缺月**：`fact_players_monthly` 里一半多的游戏中间缺几个月，接口按月补齐、缺的记空，页面跳过空月画线。
 - **现场查询约 10 秒**：页面每 1.5 秒问一次进度。11-28 重查 Stardew Valley 共约 10 秒：
 

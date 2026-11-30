@@ -1,13 +1,15 @@
 -- 给 FineBI 的 5 个视图，都要窗口函数、中位数或多步 SQL，FineBI 自己做不了。价格档、标签、上架月份只是连表加分组，在 FineBI 自助数据集里做。设计和逐个讲解见 docs/PRESENTATION.md 第 17 节，SQL 和那里一致。
 -- 用 CREATE OR REPLACE：重跑时直接替换。v_market 是其他视图的起点，排在最前。
 
+-- v_market：每款游戏最新的一份预测，只看 estimate。还没重新预测的游戏，estimate 先用真值占位、日期是真值的截止日，
+-- 相当于一份落后的预测；网页查询和定期更新会换成今天的预测（DEVELOPMENT 11.1）。
 CREATE OR REPLACE VIEW v_market AS
 WITH latest AS (
-    SELECT s.*, COALESCE(truth_value, estimate) AS sales,
+    SELECT s.*, estimate AS sales,
            ROW_NUMBER() OVER (PARTITION BY appid
                               ORDER BY cutoff_date DESC) AS rn
     FROM fact_sales s
-    WHERE truth_value IS NOT NULL OR estimate IS NOT NULL
+    WHERE estimate IS NOT NULL
 ),
 tiered AS (
     SELECT l.*,
@@ -21,7 +23,6 @@ tiered AS (
     WHERE rn = 1
 )
 SELECT sample_id, appid, cutoff_date, game_age_years, sales,
-       IF(truth_value IS NOT NULL, '真值', '预测值') AS sales_source,
        ELT(sales_tier_no, '1 万以下', '1–5 万', '5–10 万',
            '10–50 万', '50–100 万', '100 万以上') AS sales_tier,
        sales_tier_no

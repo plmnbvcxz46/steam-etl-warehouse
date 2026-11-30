@@ -14,6 +14,7 @@
 
 网页只估今天：只看 query 样本，train、calib 样本的真值都是历史快照，不上网页。
 估算在 query 样本第一次被打开时算一次，写进 fact_sales.estimate 和 fact_estimate。
+市场（v_market）只用预测值，还没重新预测的游戏预测值先用真值占位；网页开着时每分钟挑日期最旧的一款在后台重新查询，换成今天的预测。
 """
 
 import hmac
@@ -24,6 +25,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from datetime import UTC, date, datetime
 
 import joblib
@@ -190,7 +192,7 @@ def save_estimate(sample_id, reviews, parts, label):
             )
         my.commit()
         logger.info("写入估算 %s：%d 份", sample_id, round(parts["units"]))
-        # 查询那一步跑完时估算还没写，那时重算的看板不含这一款（v_market 没真值时要估算值），这里再算一次
+        # 查询那一步跑完时估算还没写，那时重算的看板不含这一款（query 样本没有真值，有了估算才进 v_market），这里再算一次
         board.refresh_in_background()
     except Exception:
         my.rollback()
@@ -342,6 +344,61 @@ def query_status(appid):
     return (jsonify(job), 200) if job else (jsonify(error="no_job"), 404)
 
 
+# ---------------------------------------------------------------- 定期更新
+
+# 市场里每款游戏的销量都是预测。没来得及重新预测的先用真值占位，日期是真值的截止日，
+# 相当于一份落后的预测。网页开着时每隔一段时间挑日期最旧的一款，跑一遍现场查询，换成今天的预测。
+REFRESH_SECONDS = 60  # 一次现场查询约 10 秒，间隔留宽，不给数据源添压力
+_refresh_failed = set()  # 查询失败的（下架、不是游戏），这次启动里不再挑
+
+
+def stalest_appid():
+    rows = mysql_rows(
+        "SELECT appid FROM v_market WHERE cutoff_date < %s ORDER BY cutoff_date, appid LIMIT %s",
+        (datetime.now(UTC).date(), len(_refresh_failed) + 1),
+    )
+    return next((a for (a,) in rows if a not in _refresh_failed), None)
+
+
+def write_today_estimate(appid):
+    """今天的 query 样本还没写估算就算一次写进去，和打开详情页时一样。"""
+    rows = mysql_rows(
+        "SELECT sample_id, total_reviews FROM fact_sales"
+        " WHERE appid = %s AND split = 'query' AND cutoff_date = %s AND estimate IS NULL",
+        (appid, datetime.now(UTC).date()),
+    )
+    if not rows:
+        return
+    sample_id, reviews = rows[0]
+    sample = read_sample(sample_id)
+    if sample.empty:
+        return
+    parts = estimate_parts(sample, FROZEN)
+    save_estimate(sample_id, reviews, parts, confidence_label(reviews, parts["divergence"]))
+
+
+def refresh_loop():
+    """一次只更新一款；有人正在现场查询就等下一轮，不和它抢采集和清洗。"""
+    while True:
+        time.sleep(REFRESH_SECONDS)
+        try:
+            with JOBS_LOCK:
+                if any(j["state"] == "running" for j in JOBS.values()):
+                    continue
+                appid = stalest_appid()
+                if appid is None:
+                    continue
+                JOBS[appid] = {"step": 0, "state": "running", "error": None}
+            logger.info("定期更新 %s", appid)
+            run_job(appid)
+            if JOBS[appid]["state"] == "done":
+                write_today_estimate(appid)
+            else:
+                _refresh_failed.add(appid)
+        except Exception:
+            logger.exception("定期更新出错")
+
+
 # ---------------------------------------------------------------- 反馈
 
 
@@ -468,12 +525,11 @@ def admin_review(feedback_id):
         return jsonify(error=str(e)), 409
     finally:
         my.close()
-    if result.get("truth"):
-        board.refresh_in_background()  # 真值进了 v_market，看板跟着重算
     return jsonify(result)
 
 
 def main():
     setup_logging("web.log")
     board.refresh_in_background()
+    threading.Thread(target=refresh_loop, daemon=True).start()
     app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
