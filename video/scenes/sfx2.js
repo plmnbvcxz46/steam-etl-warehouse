@@ -28,13 +28,13 @@ function soundCues() {
   add(BI.q, "thud");                         // 销量不公开
   add(BI.truth, "pop");                      // 2018 真值填红
   roll(BI.truth, 1.4);
-  add(BI.train, "pop");
   add(BI.crawl, "whoosh");                   // 竖线扫过
+  add(BI.today, "pop");                      // 换成今天的估计值
   add(BI.market, "whoosh");                  // 落回柱子
   add(BI.road, "pop");                       // 四个节点：头尾
   add(BI.road + 1.05, "pop");
   add(BI.etl, "whoosh");                     // 单款 ETL 的弧线
-  add(BI.update, "pop");                     // 市场柱子顶一下
+  add(BI.update, "pop");                     // 朱红点走到数仓
   add(BI.period, "whoosh");                  // 定期
   add(BI.fb, "whoosh");                      // 反馈
   add(BI.write, "pop");

@@ -139,7 +139,11 @@ function readStoryboard(shots, voiceDir) {
       const path = join(voiceDir, `${stemOf(shot)}.json`);
       if (!existsSync(path)) throw new Error(`镜 ${shot.id} 还没有配音：先跑 voice.py`);
       const v = JSON.parse(readFileSync(path, "utf8"));
-      if (v.text !== shot.voice) throw new Error(`镜 ${shot.id} 的旁白改过了，配音是旧的：重跑 voice.py`);
+      // 这次不录的镜改了旁白还没重配：按旧配音的字排时间，它的旧录像照样能复用，前后镜的时刻也对得上
+      if (v.text !== shot.voice) {
+        if (pick(shot, SPEC)) throw new Error(`镜 ${shot.id} 的旁白改过了，配音是旧的：重跑 voice.py`);
+        shot.voice = v.text;
+      }
       shot.audio = { path: path.replace(/\.json$/, ".wav"), at: lead - v.voiced_start };  // 音频第 0 秒在镜内的时刻
       shot.times = v.times.map((t) => start + shot.audio.at + t);
     } else {

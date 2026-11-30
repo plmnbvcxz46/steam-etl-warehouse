@@ -1,6 +1,6 @@
 // 背景（镜 1-1 到 1-4）和爬取里不是代码镜的几镜（2-1、2-3、2-4、2-7），画面见 script.md。
 // 镜 1-1：六个销量档的柱子，从各档占多少游戏换成占多少销量。
-// 镜 1-2、1-3：柱子拆成一款一格，销量不公开；2018 真值填红、爬取后换成今天的估计，堆回柱子。
+// 镜 1-2、1-3：柱子拆成一款一格，销量不公开；2018 真值填红，爬取、建模后换成今天的估计，堆回柱子。
 // 镜 1-4：四块连成一条线，再画出单款 ETL、定期、反馈三条回路。
 // 镜 2-1 来源，2-3 三层表，2-4 断点续采，2-7 样本表一行。
 
@@ -56,9 +56,8 @@ function prepareIntro() {
   b.q = word("1-2", "不公开");
   // 镜 1-3
   b.truth = word("1-3", "真实玩家数");
-  b.train = word("1-3", "训练依据");
   b.crawl = word("1-3", "爬取公开数据");
-  b.today = word("1-3", "今天的销量");
+  b.today = word("1-3", "推广预测");
   b.market = word("1-3", "分析整个市场");
   // 镜 1-4
   b.road = s0("1-4") + 0.3;
@@ -160,7 +159,7 @@ function drawCells(ctx, t) {
   if (t < BI.split || t >= s1("1-3") + 0.4) return;
   const fly = ramp(t, BI.split, BI.split + 1.6);           // 从柱子飞到格子
   const hollow = ease.inOutCubic(ramp(t, BI.q - 0.1, BI.q + 0.5));  // 填色抽空
-  const sweep = ramp(t, BI.crawl, BI.crawl + 2.2);          // 竖线扫过
+  const sweep = ramp(t, BI.crawl, BI.today);               // 竖线扫过：从“爬取”扫到“推广预测”
   const fall = ramp(t, BI.market - 0.2, BI.market + 1.6);  // 落回柱子
   const merge = ramp(t, BI.market + 1.4, BI.market + 1.9);  // 落定后合成整根
   const exit = exitOf("1-3", t);
@@ -235,22 +234,15 @@ function drawCellText(ctx, t) {
   const right = GRID.x + GRID.cols * GRID.pitch;
   const below = GRID.y + GRID.rows * GRID.pitch + 56;
   const fall = ramp(t, BI.market - 0.3, BI.market);
-  // 镜 1-2：款数滚上去；中间升起“销量”“不公开”
+  // 镜 1-2：款数滚上去；中间升起“销量”
   riseSegs(ctx, numUnit(rolled(FACTS.games, ramp(t, BI.split, BI.split + 1.6)), "款", 40, COLOR.dim), right, below, ramp(t, BI.split, BI.split + 0.3), ramp(t, BI.truth - 0.4, BI.truth), "right");
   const qOut = ramp(t, s1("1-2") - 0.1, s1("1-2") + 0.3);
-  riseSegs(ctx, [disp("销量", 96)], W / 2, H / 2 + 10, ramp(t, BI.q, BI.q + 0.6), qOut, "center");
-  riseSegs(ctx, [cjk("不公开", 40, COLOR.dim)], W / 2, H / 2 + 90, ramp(t, BI.q + 0.3, BI.q + 0.9), qOut, "center");
-  // 镜 1-3：左上“2018 真值”，右下“11716 款”；括线标“训练”；扫过后换成“今天｜估计值”
+  riseSegs(ctx, [disp("销量", 96)], W / 2, H / 2 + 40, ramp(t, BI.q, BI.q + 0.6), qOut, "center");
+  // 镜 1-3：左上“2018 真值”，右下“11716 款”；扫过后换成“今天｜估计值”
   const swap = ramp(t, BI.today, BI.today + 0.3);
   riseSegs(ctx, [num("2018", 30, COLOR.acc), cjk("  真值", 26, COLOR.acc)], GRID.x, GRID.y - 70, ramp(t, BI.truth, BI.truth + 0.4), Math.max(swap, fall));
   riseSegs(ctx, [cjk("今天", 26, COLOR.ink), cjk("｜估计值", 26, COLOR.dim)], GRID.x, GRID.y - 70, ramp(t, BI.today + 0.25, BI.today + 0.6), fall);
   riseSegs(ctx, numUnit(rolled(FACTS.train, ramp(t, BI.truth, BI.truth + 1.4)), "款", 40, COLOR.acc), right, below, ramp(t, BI.truth, BI.truth + 0.3), Math.max(ramp(t, BI.crawl, BI.crawl + 0.3), fall), "right");
-  const br = ease.outQuint(ramp(t, BI.train, BI.train + 0.6)) * (1 - ease.inCubic(ramp(t, BI.crawl - 0.2, BI.crawl + 0.2)));
-  if (br > 0) {
-    const y = GRID.y - 22;
-    growLine(ctx, [[GRID.x, y + 10], [GRID.x, y], [right, y], [right, y + 10]], br, { color: COLOR.acc, width: 2 });
-    riseSegs(ctx, [disp("训练", 30, COLOR.acc)], (GRID.x + right) / 2 + 200, y - 16, br, 0, "center");
-  }
 }
 
 // ---------- 镜 1-4：四块和三条回路 ----------
@@ -283,23 +275,15 @@ function pointOn(points, p) {
   return [lerp(points[i - 1][0], points[i][0], f), lerp(points[i - 1][1], points[i][1], f)];
 }
 
-// 小市场图：画在数仓下面，n 是第几根柱子顶一下
-function miniMarket(ctx, cx, top, p, bump) {
-  const bw = 26;
-  const gap = 8;
-  const x0 = cx - (6 * bw + 5 * gap) / 2;
-  const base = top + 110;
-  ctx.save();
-  ctx.fillStyle = COLOR.ink;
-  ctx.globalAlpha *= 0.82 * p;
-  FACTS.tiers.forEach((tier, i) => {
-    const h = tier.games * 160 * (i === 5 ? 1 + 0.6 * bump : 1) + (i === 5 ? 6 * bump : 0);
-    ctx.fillStyle = i === 5 && bump > 0.05 ? COLOR.acc : COLOR.ink;
-    ctx.fillRect(x0 + i * (bw + gap), base - h, bw, h);
-  });
-  ctx.restore();
-  growLine(ctx, [[x0 - 8, base], [x0 + 6 * bw + 5 * gap + 8, base]], p, { color: COLOR.ink, width: 2 });
-  riseSegs(ctx, [cjk("市场", 20, COLOR.dim)], cx, base + 30, p, 0, "center");
+// 三次贝塞尔曲线上的点：p0 到 p3，p1、p2 是控制点
+function bezierPts(p0, p1, p2, p3, n = 64) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const a = (1 - u) ** 3, b = 3 * (1 - u) ** 2 * u, c = 3 * (1 - u) * u ** 2, d = u ** 3;
+    pts.push([a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]]);
+  }
+  return pts;
 }
 
 function drawRoadmap(ctx, t) {
@@ -317,11 +301,6 @@ function drawLoop(ctx, t, b, lit) {
     riseSegs(ctx, [disp(nd.name, 50)], nd.x, NODE_Y, p, 0, "center");
     if (i > 0) growArrow(ctx, [[NODES[i - 1].x + 120, NODE_Y - 16], [nd.x - 120, NODE_Y - 16]], ramp(t, at - 0.2, at + 0.3), { color: COLOR.dim, width: 2 });
   });
-  // 小市场图：从画面中间缩下来，落到数仓下面
-  const mp = ease.outQuint(ramp(t, b.road + 0.8, b.road + 1.4));
-  const bump = kick(t, b.update) * 1;
-  miniMarket(ctx, NODES[2].x, NODE_Y + 50, mp, bump);
-
   // ① 单款 ETL：查询上方一条弧线回到爬取，朱红点走一圈
   const up = arcPts(NODES[3].x, NODES[0].x, NODE_Y - 110, -150);
   const arcP = ramp(t, b.etl - 0.1, b.etl + 0.9);
@@ -339,11 +318,11 @@ function drawLoop(ctx, t, b, lit) {
     ctx.arc(x, y, 11, 0, Math.PI * 2);
     ctx.fill();
   }
-  // ② 定期：数仓下方一条灰弧绕回爬取
-  const down = [[NODES[2].x - 140, NODE_Y + 90], ...arcPts(NODES[2].x - 140, NODES[0].x, NODE_Y + 90, 330).slice(1), [NODES[0].x, NODE_Y + 40]];
+  // ② 定期：从数仓正下方往下，一道平滑的 U 形弧绕回爬取，两端都是竖直进出，不折角
+  const down = bezierPts([NODES[2].x, NODE_Y + 45], [NODES[2].x, NODE_Y + 540], [NODES[0].x, NODE_Y + 540], [NODES[0].x, NODE_Y + 45]);
   const periodColor = lit > 1 ? COLOR.acc : COLOR.dim;
   growArrow(ctx, down, ramp(t, b.period - 0.1, b.period + 1.0), { color: periodColor, width: lit > 1 ? 3 : 2.5 });
-  riseSegs(ctx, [disp("定期", 28, periodColor)], (NODES[0].x + NODES[2].x) / 2 - 60, NODE_Y + 400, ramp(t, b.period + 0.4, b.period + 0.8), 0, "center");
+  riseSegs(ctx, [disp("定期", 28, periodColor)], (NODES[0].x + NODES[2].x) / 2, NODE_Y + 480, ramp(t, b.period + 0.4, b.period + 0.8), 0, "center");
   // ③ 反馈：查询下面伸出朱红线，经过核实框，落到建模数据框
   const fbLine = [[NODES[3].x, NODE_Y + 40], [NODES[3].x, FB.y], [FB.data + 120, FB.y]];
   growArrow(ctx, fbLine, ramp(t, b.fb, b.write + 0.3), { color: COLOR.acc, width: 3 });
