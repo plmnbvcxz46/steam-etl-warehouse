@@ -9,7 +9,19 @@
 | | 预测 | 分析 |
 |---|---|---|
 | 做什么 | 机器学习建模，估一款游戏卖了多少 | 数仓：探讨销量和各个维度的关系、分布 |
-| 文档 | 原项目做的，第 2–8 节 | 这次做的，第 9–13 节 |
+| 文档 | 原项目做的，第 2–8 节 | 这次做的，第 9–12 节 |
+
+数据全程走一条 ETL（抽取 Extract、转换 Transform、装载 Load），代码都在 `src/etl/` 下，一步一个包：
+
+| 步 | 入口 | 读 | 写 | 详见 |
+|---|---|---|---|---|
+| 抽取 | `python -m etl.crawler` | Steam 商店、评测接口、IsThereAnyDeal、SteamCharts；2018 年泄露的玩家数表、近年公开的销量 | SQLite 的 `raw_*` | 4.1、4.2 |
+| 转换 | `python -m etl.pipeline` | `raw_*` | `cleaned_*`，最后是样本宽表 `cleaned_samples` | 4.3、4.4；装进数仓前的拆表见 9.3 |
+| 装载 | `python -m etl.warehouse` | `cleaned_*`、`raw_reviews` | MySQL `steam_dw` 的 11 张表和 5 个视图 | 第 9 节 |
+
+- **建模不在 ETL 里**：`src/model/` 读 `cleaned_samples` 训练、校准，冻结成 `data/models/frozen.joblib`；估计值由网页写进 `fact_sales.estimate`。
+- **两种跑法**：全量，三步各跑一次，建库时用；单款，`python -m model.query <appid>` 抽取、转换这一款，`python -m etl.warehouse --appid <appid>` 只装这一款，网页查询和定期更新时用（9.5、12.3）。
+- **反向的一条**：反馈采纳的真值写回 SQLite 的 `raw_truth_manual`，下一轮转换后成为校准样本，攒到一定数量重新校准模型（9.6）。
 
 ## 2. 背景信息
 
@@ -517,31 +529,31 @@ $$
 
 ## 9. ETL
 
-ETL 是抽取（Extract）、转换（Transform）、装载（Load）三步，把 SQLite（`data/steam.db`）里清洗好的数据搬进 MySQL 数仓 `steam_dw`，代码在 `src/etl/warehouse/load.py`。建模那条线见 3.1，这里只写数仓这条。
+ETL 的三步见第 1 节。抽取、清洗是原项目就有的（第 4 节），这次加的是装载：把 SQLite（`data/steam.db`）里清洗好的数据搬进 MySQL 数仓 `steam_dw`，代码在 `src/etl/warehouse/load.py`。装载前还要把宽表整成数仓的表（9.3），所以这一步自己也分读、转、写三段（9.2–9.4）。建模那条线见 3.1。
 
 ### 9.1 总览
 
 ```mermaid
 flowchart LR
-    S[(SQLite<br/>steam.db)] -- 抽取 --> T["转换<br/>拆宽表、列转行<br/>拆标签、拉链表"]
+    S[(SQLite<br/>steam.db)] -- 读出 --> T["转换<br/>拆宽表、列转行<br/>拆标签、拉链表"]
     T -- 装载 --> M[(MySQL<br/>steam_dw)]
     T -- 每表一行 --> G[(etl_log)]
     M --> V["5 个视图"]
     V --> F[FineBI 看板]
     V --> WB[网页市场看板]
     M --> W[网页查询与审核]
-    W -.->|没有今天的样本：单款 ETL| S
+    W -.->|没有今天的样本、定期重估：单款 ETL| S
     W -.->|采纳的真值：写回| S
 ```
 
-`python -m etl.warehouse` 依次：建表（`src/etl/warehouse/sql/01_tables.sql`，已有的表不动）、逐张抽取转换装载（`src/etl/warehouse/load.py`）、建视图（`src/etl/warehouse/sql/02_views.sql`），最后打印各表行数。可以随时重跑，约 1 分钟装完 362 万行。
+`python -m etl.warehouse` 依次：建表（`src/etl/warehouse/sql/01_tables.sql`，已有的表不动）、逐张读出转换装载（`src/etl/warehouse/load.py`）、建视图（`src/etl/warehouse/sql/02_views.sql`），最后打印各表行数。可以随时重跑，约 1 分钟装完 362 万行。
 
-1. 全量 ETL：从 SQLite 抽取清洗好的表，转换后装进 MySQL，见 9.2–9.4。
+1. 全量装载：从 SQLite 读出清洗好的表，转换后装进 MySQL，见 9.2–9.4。
 2. 分析：FineBI 和网页市场看板都读 MySQL 的视图，见第 11 节。
-3. 单款 ETL：网页上查一款游戏，MySQL 里没有它今天的 `query` 样本时，只对这一款走一遍采集、清洗、装载，见 9.5。
-4. 真值写回：网页上的反馈存进 MySQL，管理员采纳带真值的一条后写回 SQLite，下一轮 ETL 再进数仓，见 9.6。
+3. 单款 ETL：网页上查一款游戏，MySQL 里没有它今天的 `query` 样本时，只对这一款走一遍采集、清洗、装载，见 9.5。网页开着时，后台也每分钟挑估计值最旧的一款这样走一遍，见 12.3。
+4. 真值写回：网页上的反馈存进 MySQL，管理员采纳带真值的一条后写回 SQLite，下一轮 ETL 后成为校准样本，用来重新校准模型，见 9.6。
 
-### 9.2 抽取
+### 9.2 读哪些表
 
 | SQLite 来源 | MySQL 去向 |
 | --- | --- |
@@ -571,7 +583,8 @@ flowchart LR
 先装维度，再装中心表，最后装挂在它们下面的表，外键才对得上。
 
 - **一张表一个事务**：写完才提交，出错就回滚，这张表保持上一次的样子。每张表在 `etl_log` 记一行：读了多少、写了多少、丢了多少、为什么丢。
-- **重跑不冲掉网页写的数据**：`dim_game`、`fact_sales` 和 3 张汇总表有就更新、没有就插入，不删行；`fact_sales` 的 `estimate` 不动，SQLite 里真值为空时也不覆盖 MySQL 里已有的真值。`dim_game_tag` 和 3 张明细表没有别的表指向它们，每次在一个事务里整张删掉重装（`--appid` 时只删这一款）。
+- **重跑不冲掉网页写的数据**：`dim_game`、`fact_sales` 和 3 张汇总表有就更新、没有就插入，不删行；`fact_sales` 里 `query` 样本的 `estimate` 是网页写的，不动，SQLite 里真值为空时也不覆盖 MySQL 里已有的真值。`dim_game_tag` 和 3 张明细表没有别的表指向它们，每次在一个事务里整张删掉重装（`--appid` 时只删这一款）。
+- **真值占位**：`v_market` 只看 `estimate`（11.1）。装 `fact_sales` 时在同一个事务里把 `train`、`calib` 样本的 `estimate` 写成真值，从空库建也有完整的市场（11-30 试过：清掉占位后 `v_market` 只剩 10 行，补上后回到 11804 行）。
 - **`query` 样本按 SQLite 对齐**：装 `fact_sales` 时，MySQL 里有、SQLite 里已经没有的 `query` 样本（被覆盖掉的旧样本），连同它的评测、汇总和 `fact_estimate` 一起删掉。
 
 ### 9.5 单款 ETL
@@ -585,7 +598,7 @@ flowchart LR
 
 ### 9.6 真值写回
 
-网页上写的反馈存进 MySQL 的 `fact_feedback`，挂在游戏上，状态"待核实"。管理员采纳带真值的一条后，MySQL 里更新真值，再把真值写回 SQLite 的 `raw_truth_manual` 和 `data/source/sales_truth_manual.csv`，在 `etl_log` 记一行。下次重跑 `crawler → pipeline → warehouse` 时，这条真值作为 `calib` 样本进数仓。处理规则见 10.4，操作见 12.4。
+网页上写的反馈存进 MySQL 的 `fact_feedback`，挂在游戏上，状态"待核实"。管理员采纳带真值的一条后，MySQL 里更新真值，再把真值写回 SQLite 的 `raw_truth_manual` 和 `data/source/sales_truth_manual.csv`，在 `etl_log` 记一行。下次重跑 `crawler → pipeline → warehouse` 时，这条真值作为 `calib` 样本进数仓；攒到一定数量后重跑 `python -m model.analysis.calibration`，校准系数和冻结的模型换成新的，之后的估计就用上它。真值本身不进市场（11.1）。处理规则见 10.4，操作见 12.4。
 
 ## 10. 数仓表
 
@@ -599,7 +612,7 @@ flowchart LR
 
 | 表 | 主键 | 字段 |
 | --- | --- | --- |
-| `fact_sales` | `sample_id`；另设唯一约束 `(appid, cutoff_date)` | `appid`（→ `dim_game`）、`cutoff_date`、`split`（`train` / `calib` / `query`）、`truth_value`（`query` 行先为空，用户给的真值核实采纳后写进来）、`estimate`（预测销量，只有 `query` 行有）、`total_reviews`（截止日前的评测总数）、`game_age_years`（截止日时上架几年；年龄是影响 k 最大的因素，所在模块只算这一列，所以留在中心表） |
+| `fact_sales` | `sample_id`；另设唯一约束 `(appid, cutoff_date)` | `appid`（→ `dim_game`）、`cutoff_date`、`split`（`train` / `calib` / `query`）、`truth_value`（`query` 行先为空，用户给的真值核实采纳后写进来）、`estimate`（预测销量：`query` 行由网页写入，`train`、`calib` 行装载时用真值占位，见 9.4）、`total_reviews`（截止日前的评测总数）、`game_age_years`（截止日时上架几年；年龄是影响 k 最大的因素，所在模块只算这一列，所以留在中心表） |
 | `fact_review_summary` | `sample_id` | `positive_rate`（好评率）、`steam_purchase_ratio`（Steam 内购买的评测占比） |
 | `fact_language_summary` | `(sample_id, lang_code)` | `lang_name`（中文名，如“简体中文”）、`share`（这种语言的评测占比）。宽表的 14 列 `share_*`（13 种语言加 `other`）转成 14 行，FineBI 才能按语言分组；条数等于 `total_reviews × share`，不另存 |
 | `fact_price_summary` | `sample_id` | `price_at_cutoff_usd`（截止日原价，免费为 0。ITAD 偶尔把原价记成别的包：Team Fortress 2 一直免费，2018-05-30 到 11-07 却被记成 19.99，正好盖住训练集的截止日。原价跳出去又原样跳回来、不超过 180 天的一截算记错，清洗建样本表时改用前后的原价，日志里逐个记下；现在改了 82 个训练样本，模型按改过的重训过）、`avg_price_usd`（截止日前按天加权的实付价）、`frac_time_cut25`、`frac_time_cut50`、`frac_time_cut75`（截止日前折扣不低于 25%、50%、75% 的时间占比） |
@@ -654,7 +667,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 
 | 视图 | 一行是 | 字段 | 规则 |
 | --- | --- | --- | --- |
-| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`cutoff_date`、`game_age_years`、`sales`、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有预测值（`estimate`）的行；同一款游戏只留截止日最新的一行；`sales` 就是这一行的 `estimate`，真值不进市场；还没重新预测的游戏，真值样本的 `estimate` 先用真值占位，`cutoff_date` 是真值的截止日，相当于一份落后的预测，网页查询和定期更新（12.3）会换成今天的预测；按 1 万、5 万、10 万、50 万、100 万切成六档。`sample_id`、`cutoff_date`、`game_age_years` 给下游视图连表和过滤用 |
+| `v_market` | 市场里的一款游戏 | `sample_id`、`appid`、`cutoff_date`、`game_age_years`、`sales`、`sales_tier`（档位名）、`sales_tier_no`（档位序号，排序用） | 从 `fact_sales` 取有预测值（`estimate`）的行；同一款游戏只留截止日最新的一行；`sales` 就是这一行的 `estimate`，真值不进市场；还没重新预测的游戏，真值样本的 `estimate` 先用真值占位（装载时写，9.4），`cutoff_date` 是真值的截止日，相当于一份落后的预测，网页查询和定期更新（12.3）会换成今天的预测；按 1 万、5 万、10 万、50 万、100 万切成六档。`sample_id`、`cutoff_date`、`game_age_years` 给下游视图连表和过滤用 |
 | `v_discount` | 市场里打过折的一款付费游戏 | `appid`、`sales`、`game_age_years`、`discounts_per_year`（一年打几次折）、`avg_cut`（打折时平均降价，%）、`freq_tier`、`freq_tier_no`、`cut_tier`、`cut_tier_no` | 从 `fact_price_history` 取截止日前的各段价格：`LAG` 找出从不打折变成打折的段，次数除以有价格记录的年数，最少按半年算；打折段的降价按天数加权平均，跨截止日的段只算到截止日。上架年数从 `v_market` 带过来，连 `fact_price_summary` 只留原价大于 0 的；从没打过折的不进来。次数按 2、4、8 次切四档，降价按 30%、50%、75% 切四档。"上架 2–6 年"在 FineBI 里过滤 |
 | `v_season` | 一年里的一个月 | `yr`、`mon`、`vs_year_avg`（比当年月平均多多少，0.06 是多 6%） | `fact_players_monthly` 连 `dim_game`，只算当年 1 月 1 日已上架满 2 年的游戏，免得新游戏刚上架的高峰把月份抬高；按年、月把 `avg_players` 加起来，除以当年 12 个月的平均；只留 12 个月都有数据的年份。各年取平均交给 FineBI |
 | `v_playtime` | 市场里带时长的评测至少 20 条的一款游戏 | `appid`、`sales`、`review_n`（有时长的评测条数）、`playtime_hrs`（写评测时游玩小时的中位数）、`playtime_tier`、`playtime_tier_no` | `v_market` 用 `appid` 和 `cutoff_date` 连 `fact_review`，只取有时长的评测；每款按时长用 `ROW_NUMBER` 编号、`COUNT(*) OVER` 数条数，取正中间一条，偶数条取中间两条的平均。建模用的是按段加权的中位数，加权要用每段评测总数，没装进数仓，这里算普通中位数；两者相关系数 0.98。按 1、2、5、10、20、50 小时切七档。只留评测至少 20 条的：评测太少，时长的中位数靠不住。这条写在视图里，FineBI 组件里过滤不了明细行 |
@@ -695,7 +708,7 @@ FineBI 读视图，原始表只在自助数据集里连进来。视图现查底�
 | --- | --- | --- |
 | `GET /api/market` | 全市场销量分布：log10(销量) 从 1 到 8 每 0.025 一格的款数、中位数、款数 | 读 `v_market` |
 | `GET /api/board` | 市场看板 7 张图的数据，最近一次算好的结果 | 读 5 个视图和 `dim_game_tag`、`dim_game`、`fact_price_summary` |
-| `GET /api/search?q=` | 按名字或 appid 找游戏，最多 10 个：先列数仓里有的（评测多的排前），带 `steam=1` 时再补 Steam 商店搜索（`/api/storesearch`，中英文名都行）搜到、数仓里没有的。问 Steam 要 1~3 秒，网页先不带它出候选，再带上补全 | 读 `dim_game`、`fact_sales`；问 Steam |
+| `GET /api/search?q=` | 按名字或 appid 找游戏，最多 10 个：先列数仓里有的（评测多的排前），带 `steam=1` 时再补 Steam 商店搜索（`/api/storesearch`，中英文名都行）搜到、数仓里没有的。数仓那一步约 0.1 秒，问 Steam 要 3 秒左右（11-30 实测 2.8–3.8 秒），网页先不带它出候选，再带上补全；输的是 appid 就不问 Steam，回车直接查 | 读 `dim_game`、`fact_sales`；问 Steam |
 | `GET /api/game/<appid>` | 这款游戏今天的 `query` 样本（不是今天的返回 404，前端转去现场查询）：商店、价格、在线、评测数据和估算。价格和在线只取到截止日 | 读维度、中心、汇总和明细表；模型输入从 SQLite 的 `cleaned_samples` 读 |
 | `POST /api/query/<appid>` | 没有今天的 `query` 样本的游戏：后台依次跑 `python -m model.query`（清掉这款旧的 `query` 数据、并行采集、只清洗这一款）和 `python -m etl.warehouse --appid`（只装这一款） | 写 SQLite、MySQL |
 | `GET /api/query/<appid>` | 上面那个任务走到第几步、成功还是失败 | — |
