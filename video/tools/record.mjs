@@ -4,9 +4,10 @@
 // 这段等待不进片子：镜 20 单独录一段，接在镜 19 后面。
 //
 // 用法（在仓库根目录，先 python -m web 起好网站，先备份数据：录的时候会真的写库）：
-//   node video/tools/render.mjs video/build 16-20 --script --timeline video/build/timeline2.json
+//   node video/tools/render.mjs video/build 16-20 --script --timeline video/build/rec/timeline2.json
 //   node video/tools/record.mjs video/build
-// 得到 build/query_raw.mp4，长度正好是镜 16–20，1536×864。
+// 得到 build/rec/query_raw.mp4，长度正好是镜 16–20，1536×864。录屏的东西都在 build/rec/ 下：
+// 截到的帧在 frames/，每镜实际长度和这次的结果在 rec_shots.json，鼠标在 cursor.json。
 
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -16,6 +17,7 @@ import { createRequire } from "node:module";
 
 import { chromium, launchOptions } from "./browser.mjs";
 const buildDir = resolve(process.argv[2]);
+const recDir = join(buildDir, "rec");
 const HERE = dirname(fileURLToPath(import.meta.url));
 const URL = "http://127.0.0.1:5000/";
 const GAME = "Clair Obscur";  // 用英文名搜
@@ -27,7 +29,7 @@ const env = Object.fromEntries(readFileSync(".env", "utf8").split("\n").filter((
   return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^["']|["']$/g, "")];
 }));
 
-const shots = JSON.parse(readFileSync(join(buildDir, "timeline2.json"), "utf8"));
+const shots = JSON.parse(readFileSync(join(recDir, "timeline2.json"), "utf8"));
 const shot = (n) => shots.find((s) => s.n === n);
 function word(n, keyword) {
   const s = shot(n);
@@ -87,7 +89,7 @@ async function typeSlow(text, delay = 130) {
 
 // ---------- 录屏 ----------
 
-const frameDir = join(buildDir, "rec");
+const frameDir = join(recDir, "frames");
 rmSync(frameDir, { recursive: true, force: true });
 mkdirSync(frameDir, { recursive: true });
 const frames = [];  // {file, at: 录制钟上的秒}
@@ -270,7 +272,7 @@ if (saved > 0) {
   shift -= saved;
   console.log(`等待快进 ${(1 / k).toFixed(1)} 倍，省下 ${saved.toFixed(1)} 秒`);
 }
-writeFileSync(join(buildDir, "rec_shots.json"), JSON.stringify({ lens, board: { before: BOARD_BEFORE, after: BOARD_AFTER }, result: RESULT, query_secs: QUERY_SECS, fast: saved > 0 ? +(1 / (room / (waitTo - waitFrom))).toFixed(1) : 1 }));
+writeFileSync(join(recDir, "rec_shots.json"), JSON.stringify({ lens, board: { before: BOARD_BEFORE, after: BOARD_AFTER }, result: RESULT, query_secs: QUERY_SECS, fast: saved > 0 ? +(1 / (room / (waitTo - waitFrom))).toFixed(1) : 1 }));
 console.log("每镜实际长度：", lens);
 recording = false;
 await cdp.send("Page.stopScreencast");
@@ -287,13 +289,13 @@ for (let f = 0; f < Math.round(total * FPS); f++) {
   list.push(`file '${frames[j].file}'\nduration ${1 / FPS}`);
 }
 writeFileSync(join(frameDir, "list.txt"), list.join("\n") + "\n");
-const bare = join(buildDir, "query_bare.mp4");
+const bare = join(recDir, "query_bare.mp4");
 await new Promise((r, rej) => spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", join(frameDir, "list.txt"),
   "-vf", "scale=1536:864,fps=60", "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p", bare], { stdio: "inherit" })
   .on("close", (c) => (c === 0 ? r() : rej(new Error("ffmpeg " + c)))));
 // 鼠标：起点在 (1300, 760)
-writeFileSync(join(buildDir, "cursor.json"), JSON.stringify({ start: { x: 1300, y: 760 }, events: CURSOR }));
-const out = join(buildDir, "query_raw.mp4");
-await new Promise((r, rej) => spawn("python3", [join(HERE, "cursor.py"), bare, join(buildDir, "cursor.json"), out], { stdio: "inherit" })
+writeFileSync(join(recDir, "cursor.json"), JSON.stringify({ start: { x: 1300, y: 760 }, events: CURSOR }));
+const out = join(recDir, "query_raw.mp4");
+await new Promise((r, rej) => spawn("python3", [join(HERE, "cursor.py"), bare, join(recDir, "cursor.json"), out], { stdio: "inherit" })
   .on("close", (c) => (c === 0 ? r() : rej(new Error("cursor.py " + c)))));
 console.log(`录完：${frames.length} 帧，${total.toFixed(2)} 秒 → ${out}`);

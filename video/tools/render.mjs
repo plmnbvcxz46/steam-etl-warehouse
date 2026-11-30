@@ -7,7 +7,7 @@
 //   node video/tools/render.mjs <构建目录> <首镜>-<末镜> --at 3.2,10-12/8   只截这些时刻的图（秒；a-b/n 是 a 到 b 均匀取 n 张）
 //   node video/tools/render.mjs <构建目录> <首镜>-<末镜> --beats              打印每个动作的时刻
 //   node video/tools/render.mjs <构建目录> <首镜>-<末镜> --audio              不重录画面，用 shots/ 里已有的镜重新配声音（配音 + sfx.js 里的音效）
-//   加 --keep-sfx 留下单独的音效轨 film_a-b_sfx.wav，核对音效时刻用
+//   加 --keep-sfx 留下单独的音效轨 out/film_a-b_sfx.wav，核对音效时刻用
 //   加 --script 录 script.md 那一片（背景、爬取、数仓），镜号是 script.md 里的
 //   加 --code 录代码镜那一片（script.md 的镜 C1–C4），镜号是 C 后面的数
 //   加 --jobs 8 同时开几个浏览器（默认 8）；--enc webcodecs|x264|qsv|nvenc 怎么编码（默认 webcodecs）
@@ -19,6 +19,8 @@
 // 有配音（voice.py 合成；建模那一片在 voice/，--script 在 voice2/，--code 在 voice3/）时按配音排时间、成片带声音，
 // 每镜旁边还存一份同样长的配音轨 shotNN.voice.wav 和音效轨 shotNN.sfx.wav，assemble.sh 按插镜的顺序拼声音用；
 // 没有配音就按估算的语速排、成片无声。
+// 每镜录在 shots/、shots2/、shots3/；这几镜拼起来的分段成片（name.mp4、.srt、.txt）写在 out/；
+// 第五块网页录屏的长度和点击时刻从 rec/ 读（record.mjs 写的）。
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, readdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -80,11 +82,11 @@ const SCRIPT = process.argv.includes("--script");
 const CODE = process.argv.includes("--code");
 const PAGE = CODE ? "film3" : SCRIPT ? "film2" : "film";
 // 第五块网页录屏的实际长度：--timeline 时不读（录之前要的是计划的时间表）
-const REC_PATH = join(resolve(process.argv[2]), "rec_shots.json");
+const REC_PATH = join(resolve(process.argv[2]), "rec", "rec_shots.json");
 const REC = SCRIPT && !process.argv.includes("--timeline") && existsSync(REC_PATH) ? JSON.parse(readFileSync(REC_PATH, "utf8")) : { lens: {} };
 const REC_LENS = REC.lens;
 // 录屏里每次按下鼠标的时刻（从镜 16 开头算，record.mjs 写的 cursor.json）：sfx2.js 在这些时刻放点击声
-const CURSOR_PATH = join(resolve(process.argv[2]), "cursor.json");
+const CURSOR_PATH = join(resolve(process.argv[2]), "rec", "cursor.json");
 if (SCRIPT && existsSync(CURSOR_PATH)) REC.clicks = JSON.parse(readFileSync(CURSOR_PATH, "utf8")).events.filter((e) => e.down === true).map((e) => e.at);
 
 // 每个字念起来占多少“字”的时间：汉字算 1；一串英文字母按一个词算；一串数字按位数算；标点是停顿
@@ -467,7 +469,9 @@ const all = readStoryboard(voiceDir);
 const chosen = all.filter((s) => s.n >= first && s.n <= last && !SKIP.has(s.n));
 // --timeline <文件>：只把各镜的时间表写成 JSON（录网页的脚本按它排动作），不开浏览器
 if (process.argv.includes("--timeline")) {
-  writeFileSync(process.argv[process.argv.indexOf("--timeline") + 1], JSON.stringify(all.map(({ n, start, secs, voice, times }) => ({ n, start, secs, voice, times }))));
+  const timelinePath = process.argv[process.argv.indexOf("--timeline") + 1];
+  mkdirSync(dirname(resolve(timelinePath)), { recursive: true });
+  writeFileSync(timelinePath, JSON.stringify(all.map(({ n, start, secs, voice, times }) => ({ n, start, secs, voice, times }))));
   process.exit(0);
 }
 for (const s of chosen) console.log(`镜 ${s.n}：${s.start.toFixed(2)} 秒起，${s.secs.toFixed(2)} 秒`);
@@ -557,13 +561,15 @@ if (process.argv.includes("--beats")) {
     for (const p of pages.slice(1)) await p.context().browser().close();
   }
   const name = `${CODE ? "code" : SCRIPT ? "script" : "film"}_${first}-${last}`;
-  const final = join(buildDir, `${name}.mp4`);
-  const silent = voiceDir ? join(buildDir, `${name}_silent.mp4`) : final;
-  writeFileSync(join(buildDir, `${name}.txt`), list.join("\n") + "\n");
+  const outDir = join(buildDir, "out");
+  mkdirSync(outDir, { recursive: true });
+  const final = join(outDir, `${name}.mp4`);
+  const silent = voiceDir ? join(outDir, `${name}_silent.mp4`) : final;
+  writeFileSync(join(outDir, `${name}.txt`), list.join("\n") + "\n");
   await run("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
-    "-i", join(buildDir, `${name}.txt`), "-c", "copy", silent]);
+    "-i", join(outDir, `${name}.txt`), "-c", "copy", silent]);
   if (voiceDir) {
-    const wav = join(buildDir, `${name}.wav`);
+    const wav = join(outDir, `${name}.wav`);
     await buildAudio(chosen, wav);
     // 音效：取落在这几镜里的，时刻是无穷大（这次没发生的动作）的跳过
     const from = chosen[0].start;
@@ -576,8 +582,8 @@ if (process.argv.includes("--beats")) {
     if (bad.length) throw new Error(`sfx.js 里有 ${bad.length} 个音效的时刻不是数：${JSON.stringify(bad)}`);
     const inRange = cues.filter((c) => Number.isFinite(c.t) && c.t >= from && c.t < from + secs);
     console.log(`音效 ${inRange.length} 个，背景音乐 ${music ? music.file : "无"}`);
-    const sfx = join(buildDir, `${name}_sfx.wav`);
-    const mixed = join(buildDir, `${name}_mix.wav`);
+    const sfx = join(outDir, `${name}_sfx.wav`);
+    const mixed = join(outDir, `${name}_mix.wav`);
     buildSfx(inRange, sounds, from, secs, sfx);
     await mixAll(wav, sfx, music, from, secs, mixed);
     await mux(silent, mixed, final);
@@ -590,7 +596,7 @@ if (process.argv.includes("--beats")) {
     for (const f of [silent, wav, mixed]) unlinkSync(f);
     if (!process.argv.includes("--keep-sfx")) unlinkSync(sfx);
   }
-  writeSrt(chosen, join(buildDir, `${name}.srt`), chosen[0].start);
-  console.log("成片：", join(buildDir, `${name}.mp4`));
+  writeSrt(chosen, join(outDir, `${name}.srt`), chosen[0].start);
+  console.log("成片：", join(outDir, `${name}.mp4`));
 }
 await browser.close();
