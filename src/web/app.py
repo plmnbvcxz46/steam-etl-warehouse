@@ -584,4 +584,5 @@ def main():
     setup_logging("web.log")
     board.refresh_in_background()
     threading.Thread(target=refresh_loop, daemon=True).start()
-    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
+    port = int(os.environ.get("WEB_PORT") or ENV.get("WEB_PORT") or 5000)  # 5000 被占用时在 .env 或环境变量里改
+    app.run(host="127.0.0.1", port=port, debug=False, threaded=True)
