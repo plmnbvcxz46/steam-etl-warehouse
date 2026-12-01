@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS fact_estimate (
     estimated_at     DATETIME        NOT NULL,
     interval_low     BIGINT UNSIGNED NOT NULL,  -- 80% 区间
     interval_high    BIGINT UNSIGNED NOT NULL,
-    confidence_label VARCHAR(16)     NOT NULL,
+    confidence_label VARCHAR(32)     NOT NULL,
     signal_a         BIGINT UNSIGNED,
     signal_b         BIGINT UNSIGNED,
     PRIMARY KEY (sample_id),
