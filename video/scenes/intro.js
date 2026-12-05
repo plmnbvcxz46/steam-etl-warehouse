@@ -60,7 +60,7 @@ function prepareIntro() {
   b.today = word("1-3", "推广预测");
   b.market = word("1-3", "分析整个市场");
   // 镜 1-4
-  b.road = s0("1-4") + 0.3;
+  b.nodes = ["爬取", "建模", "数仓", "网页查询"].map((w) => word("1-4", w));
   b.etl = word("1-4", "单独执行");
   b.update = word("1-4", "随之更新");
   b.period = word("1-4", "定期重估");
@@ -248,10 +248,10 @@ function drawCellText(ctx, t) {
 // ---------- 镜 1-4：四块和三条回路 ----------
 
 const NODES = [
-  { no: "02", name: "爬取", x: 330 },
-  { no: "03", name: "建模预测", x: 750 },
-  { no: "04", name: "数仓", x: 1170 },
-  { no: "05", name: "查询", x: 1590 },
+  { name: "爬取", x: 330 },
+  { name: "建模预测", x: 750 },
+  { name: "数仓", x: 1170 },
+  { name: "查询", x: 1590 },
 ];
 const NODE_Y = 420;
 const FB = { y: 660, check: 1380, data: 750 };  // 反馈线的高度，核实框、建模数据框的中心 x
@@ -295,9 +295,8 @@ function drawRoadmap(ctx, t) {
 // 回路图：镜 1-4 画出来，镜 5-6 再用一次（lit：念到“闭合的回路”时全亮）
 function drawLoop(ctx, t, b, lit) {
   NODES.forEach((nd, i) => {
-    const at = b.road + i * 0.35;
+    const at = b.nodes ? b.nodes[i] : b.road + i * 0.35;
     const p = ramp(t, at, at + 0.45);
-    riseSegs(ctx, [num(nd.no, 26, COLOR.acc)], nd.x, NODE_Y - 70, p, 0, "center");
     riseSegs(ctx, [disp(nd.name, 50)], nd.x, NODE_Y, p, 0, "center");
     if (i > 0) growArrow(ctx, [[NODES[i - 1].x + 120, NODE_Y - 16], [nd.x - 120, NODE_Y - 16]], ramp(t, at - 0.2, at + 0.3), { color: COLOR.dim, width: 2 });
   });

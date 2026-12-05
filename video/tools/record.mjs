@@ -1,7 +1,7 @@
 // 录第五块（查询）的网页：无头浏览器打开本机的网站，按 script.md 镜 5-1、5-4、5-5、5-7 的时间表操作，
 // 用 CDP 的 Page.startScreencast 收每一帧和它的时刻，最后补成 60 帧/秒的视频。
 // 每一镜的画面动作挂在旁白的词上，和画布那几块一样。镜 5-2、5-3、5-6 是代码镜，录屏里没有它们：
-// 录制钟跳过这几镜，5-1 录完直接接 5-4、5-5 录完直接接 5-7，assemble.sh 拼的时候在这两处切开、插进代码镜。
+// 录制钟跳过这几镜，5-1 录完直接接 5-4、5-5 录完直接接 5-7，assemble.py 拼的时候在这两处切开、插进代码镜。
 // 不进片子的等待都停录、事后把这段挪掉（offset）：点开候选后等现场查询出结果页（5–50 秒）；
 // 镜 5-5 提交反馈后回首页、登录、打开审核页；镜 5-7 前等看板在后台重算（约 1 分钟）。
 //
@@ -283,7 +283,7 @@ const lens = {};
 REC_IDS.slice(0, -1).forEach((id, i) => { lens[id] = shot(id).secs + (SHIFT[REC_IDS[i + 1]] - SHIFT[id]); });
 lens["5-7"] = shot("5-7").secs;
 
-// 录屏在镜 5-7 的哪一刻收走（从镜 5-7 开头算）：assemble.sh 叠录屏叠到这里，后面是回路图
+// 录屏在镜 5-7 的哪一刻收走（从镜 5-7 开头算）：assemble.py 叠录屏叠到这里，后面是回路图
 const loopFrom = R(LOOP_AT) + shift - lens["5-1"] - lens["5-4"] - lens["5-5"];
 writeFileSync(join(recDir, "rec_shots.json"), JSON.stringify({ lens, loop_from: loopFrom, board: { before: BOARD_BEFORE, after: BOARD_AFTER }, result: RESULT, query_secs: QUERY_SECS }));
 console.log("每镜实际长度：", lens);

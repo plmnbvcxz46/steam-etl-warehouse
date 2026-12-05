@@ -7,9 +7,9 @@ function soundCues() {
   const roll = (t, dur) => { add(t, "counter", dur); add(t + dur, "pop"); };
 
   // 换段：每块的标题卡、片名换成第一张标题卡；整屏换成代码、从代码回来的镜
-  for (const id of ["1-1", "2-1", "4-1", "5-1"]) add(s0(id) + 0.3, "transition");
-  add(s0("1-1") + (STORY.chapters[0].opening ?? 0) + 0.3, "transition");
-  const codeIds = Object.keys(CODE_SHOTS);
+  for (const id of ["1-4", "2-1", "4-1", "5-1"]) add(s0(id) + 0.3, "transition");
+  add(s0("1-4") + (STORY.chapters[0].opening ?? 0) + 0.3, "transition");
+  const codeIds = Object.keys(CODE_SHOTS).filter(inStory);
   for (const s of STORY.shots) {
     const prev = STORY.shots[STORY.shots.indexOf(s) - 1];
     if (!prev || ["2-1", "4-1", "5-1"].includes(s.id)) continue;
@@ -36,8 +36,7 @@ function soundCues() {
   add(BI.crawl, "whoosh");                   // 竖线扫过
   add(BI.today, "pop");                      // 换成今天的估计值
   add(BI.market, "whoosh");                  // 落回柱子
-  add(BI.road, "pop");                       // 四个节点：头尾
-  add(BI.road + 1.05, "pop");
+  for (const at of BI.nodes) add(at, "pop");  // 四个节点
   add(BI.etl, "whoosh");                     // 单款 ETL 的弧线
   add(BI.update, "pop");                     // 朱红点走到数仓
   add(BI.period, "whoosh");                  // 定期

@@ -101,6 +101,9 @@ function currentShot(t) {
 
 // ---------- 每一帧 ----------
 
+// 叠在镜头上的代码面板（overlays.js 往里登记）：画在各段之上、章节标签之下
+const OVERLAYS = [];
+
 function renderFrame(t) {
   ctx.drawImage(background, 0, 0);
   chartCtx.clearRect(0, 0, W, H);
@@ -110,6 +113,8 @@ function renderFrame(t) {
     if (now.n < sid(part.first) || now.n > sid(part.last)) continue;
     part.draw(ctx, chartCtx, t);
   }
+  for (const overlay of OVERLAYS) overlay(ctx, t);
+  if (typeof drawTechTags === "function") drawTechTags(ctx, t);  // tech.js：右上角的技术栈小标签
   drawChapter(ctx, t);
   drawSubtitle(ctx, t);
 }

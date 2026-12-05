@@ -11,6 +11,8 @@ let STRIP6 = null;  // 镜 24 每个点的位置（固定种子错开）
 // 镜 23
 const AGE6 = { x0: 150, x1: 900, top: 320, base: 790, lo: 20, hi: 250, ticks: [30, 50, 100, 200] };
 const AGE_LABELS6 = ["0–0.1", "0.1–0.5", "0.5–2", "2–5", "5+"];
+// 镜 23 右上“近年 116 款”的基线；叠代码面板时和图表一起下移（overlays.js）
+let RECENT_Y6 = 250;
 const BAR6 = { base: 790, scale: 900, w: 120, xs: [1270, 1470, 1670], refX0: 1190, refX1: 1750 };
 
 // 镜 24
@@ -87,7 +89,7 @@ function drawBars6(ctx, t) {
   ctx.save();
   ctx.globalAlpha = 1 - exit;
 
-  riseSegs(ctx, [disp("近年 ", 40), num(String(C.n), 40), disp(" 款", 40)], BAR6.refX0, 250, ramp(t, B6.recent6, B6.recent6 + 0.4));
+  riseSegs(ctx, [disp("近年 ", 40), num(String(C.n), 40), disp(" 款", 40)], BAR6.refX0, RECENT_Y6, ramp(t, B6.recent6, B6.recent6 + 0.4));
   growLine(ctx, [[BAR6.refX0, base], [BAR6.refX1, base]], ease.outQuint(ramp(t, B6.recent6, B6.recent6 + 0.4)), { color: COLOR.dim, width: 2, cap: "butt" });
 
   // 2018 年训练集上的估对比例：念到“原模型”时一道虚线
