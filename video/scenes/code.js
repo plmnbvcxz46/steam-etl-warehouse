@@ -409,6 +409,10 @@ const CODE_SHOTS = {
     },
   },
 };
+// 插入的代码镜（inserts.js，script.md 第六、七板块）：先于本文件载入，这里并进来；story 里没有这几镜时各处跳过
+if (typeof INSERT_CODE !== "undefined") Object.assign(CODE_SHOTS, INSERT_CODE);
+// 这一镜在不在这次的 story 里
+const inStory = (id) => STORY.shots.some((s) => s.id === id);
 
 // 右边结果用的数，都是查实过的：
 //   2-6 是 data/logs 里 2026-11-28 全量清洗的汇总日志（和 2026-11-30 数 steam.db 一致）；4-4 是 MySQL etl_log 里 2026-11-27 那次全量装载的 9 行；
@@ -497,6 +501,35 @@ function visibleLines(src) {
   return keep;
 }
 
+// 第 start 行所在的签名：Python 是外层最近的 def / class（带装饰器，多行参数取到冒号），SQL 是本条语句的 CREATE。
+// 已经在签名行上、或在模块顶层时返回空
+const DEF_RE = /^\s*((async\s+)?def|class)\s/;
+function signatureOf(file, src, shown, start) {
+  const k = shown.indexOf(start);
+  if (file.endsWith(".sql")) {
+    if (/^\s*CREATE\s/i.test(src[start])) return [];
+    for (let j = k - 1; j >= 0; j--) {
+      if (src[shown[j]].trim().endsWith(";")) return [];
+      if (/^\s*CREATE\s/i.test(src[shown[j]])) return [shown[j]];
+    }
+    return [];
+  }
+  if (DEF_RE.test(src[start])) return [];
+  const indent = (i) => src[i].match(/^ */)[0].length;
+  let level = indent(start);
+  for (let j = k - 1; j >= 0 && level > 0; j--) {
+    const i = shown[j];
+    if (indent(i) >= level) continue;
+    level = indent(i);
+    if (!DEF_RE.test(src[i])) continue;
+    const out = [i];
+    while (!/:\s*(#.*)?$/.test(src[out[out.length - 1]]) && out.length < 6) out.push(shown[shown.indexOf(out[out.length - 1]) + 1]);
+    for (let d = shown.indexOf(i) - 1; d >= 0 && /^\s*@/.test(src[shown[d]]); d--) out.unshift(shown[d]);
+    return out;
+  }
+  return [];
+}
+
 async function loadCode() {
   const files = {};
   const read = async (file) => (files[file] ??= (await (await fetch(file)).text()).replace(/\r/g, "").split("\n"));
@@ -522,7 +555,12 @@ async function loadCode() {
           end = j + 1;
         }
         const taken = shown.slice(k, end);
-        for (const i of taken) lines.push({ no: i + 1, text: src[i], block: bi, file: file !== prevFile ? file : null });
+        // 段落在函数（或建表、建视图语句）中间开始时，先补上它所在的签名
+        const head = signatureOf(file, src, shown, taken[0]).filter((i) => !lines.some((l) => l.src === file && l.no === i + 1));
+        const joined = head.length && shown.indexOf(taken[0]) === shown.indexOf(head[head.length - 1]) + 1;
+        const newFile = file !== prevFile ? file : null;
+        for (const [j, i] of head.entries()) lines.push({ no: i + 1, text: src[i], block: `${bi}h`, file: j === 0 ? newFile : null, src: file, auto: true });
+        for (const [j, i] of taken.entries()) lines.push({ no: i + 1, text: src[i], block: joined ? `${bi}h` : bi, file: j === 0 && !head.length ? newFile : null, src: file });
         pos[file] = taken[taken.length - 1] + 1;
       }
       // 去掉公共缩进
@@ -538,6 +576,7 @@ function prepareCode() {
   BC = {};
   BP = {};
   for (const { key, id, pages } of codePanels()) {
+    if (!inStory(id)) continue;
     BP[key] = pages.map((p) => (p.at ? word(id, p.at) : s0(id)));
     BC[key] = [];
     pages.forEach((page, pi) => {
@@ -548,7 +587,7 @@ function prepareCode() {
         for (const want of m.lines) {
           const text = typeof want === "string" ? want : want.text;
           const exact = text === ")" || text === "raise" || text === "else:";
-          const found = lines.map((l, i) => [l, i]).filter(([l]) => (typeof want === "string" || l.block === want.b) && (exact ? l.text.trim() === text : l.text.includes(text)));
+          const found = lines.map((l, i) => [l, i]).filter(([l]) => !l.auto && (typeof want === "string" || l.block === want.b) && (exact ? l.text.trim() === text : l.text.includes(text)));
           if (!found.length) throw new Error(`镜 ${id} 第 ${pi + 1} 页的代码里没有“${text}”`);
           for (const [, i] of found) hit.add(i);
         }
@@ -592,13 +631,17 @@ function drawCodePanel(ctx, id, t, key = id, boxW = CODE_SHOTS[id].codeW ?? CODE
   drawCodePage(ctx, id, p, t, boxW, key);
 }
 
+// 代码多到字号低于 MIN_CODE_SIZE 时不再缩小：签名钉在顶上，下面的代码随念到的行滚动
+const MIN_CODE_SIZE = 20;
+const SCROLL_SECS = 0.6;
+
 function drawCodePage(ctx, id, p, t, boxW, key = id) {
   const { file, lines } = CODE_PAGES[key][p];
   const marks = BC[key].filter((m) => m.page === p);
   // 第一页跟着镜头进来；后面的页等上一页升出去再进来
   const t0 = p === 0 ? s0(id) : BP[key][p] + PAGE_TURN * 0.6;
   const gaps = lines.filter((l, i) => i > 0 && l.block !== lines[i - 1].block).map((l) => (l.file ? 1.2 : 0.5)).reduce((a, b) => a + b, 0);
-  // 字号：放得下要亮的最长一行，也放得下所有行
+  // 字号：放得下要亮的最长一行，也尽量放得下所有行
   setFont(ctx, FONT.code, 100, 500);
   const charW = ctx.measureText("0").width / 100;
   const gutterChars = 5;
@@ -609,8 +652,31 @@ function drawCodePage(ctx, id, p, t, boxW, key = id) {
   const longest = Math.max(...lines.map((l) => widthOf(l.text)));
   let maxChars = Math.max(litChars, Math.min(FIT_CHARS, longest));
   if (longest - maxChars <= 4) maxChars = longest;  // 只差几个字（比如一个右括号）就整行放下
-  const size = Math.min(CODE_BOX.maxSize, boxW / ((maxChars + gutterChars) * charW), CODE_BOX.maxH / ((lines.length + gaps) * 1.5));
+  const fitW = boxW / ((maxChars + gutterChars) * charW);
+  const size = Math.min(CODE_BOX.maxSize, fitW, Math.max(Math.min(MIN_CODE_SIZE, fitW), CODE_BOX.maxH / ((lines.length + gaps) * 1.5)));
   const lh = size * 1.5;
+
+  // 排版：每行的基线（从 0 起），块之间的“⋯”、换文件时的文件名也占位置
+  const rows = [];
+  let y = size;
+  lines.forEach((l, i) => {
+    if (i > 0 && l.block !== lines[i - 1].block) {
+      if (l.file) {
+        y += lh * 0.2;
+        rows.push({ kind: "file", y, i });
+        y += lh;
+      } else {
+        rows.push({ kind: "gap", y: y - lh * 0.25, i });
+        y += lh * 0.5;
+      }
+    }
+    rows.push({ kind: "line", y, i });
+    y += lh;
+  });
+  const contentH = y - lh + size * 0.5;
+  const scrolls = contentH > CODE_BOX.maxH;
+  const lineY = (i) => rows.find((r) => r.kind === "line" && r.i === i).y;
+  const isSig = (i) => DEF_RE.test(lines[i].text) || /^\s*CREATE\s/i.test(lines[i].text);
 
   // 文件名；几页的镜在右上角标页码
   riseSegs(ctx, [{ text: file, family: FONT.code, size: 22, weight: 500, color: COLOR.dim }], CODE_BOX.x, CODE_BOX.y - 40, ramp(t, t0 + 0.1, t0 + 0.5));
@@ -622,21 +688,39 @@ function drawCodePage(ctx, id, p, t, boxW, key = id) {
   const lit = (i, kk) => (kk < 0 ? null : marks[kk].hit.has(i));
   const blend = k >= 0 ? ease.outQuint(ramp(t, marks[k].at, marks[k].at + 0.25)) : 1;
 
-  let y = CODE_BOX.y + size;
-  lines.forEach((l, i) => {
-    const enter = ramp(t, t0 + 0.3 + i * 0.025, t0 + 0.7 + i * 0.025);
-    if (i > 0 && l.block !== lines[i - 1].block) {
-      if (l.file) {
-        // 换了文件：写上文件名
-        y += lh * 0.2;
-        riseSegs(ctx, [{ text: l.file, family: FONT.code, size: Math.min(20, size * 0.9), weight: 500, color: COLOR.dim }], CODE_BOX.x, y, enter);
-        y += lh;
-      } else {
-        // 块之间：行号栏里一个“⋯”
-        riseSegs(ctx, [{ text: "⋯", family: FONT.code, size, weight: 500, color: COLOR.dim }], CODE_BOX.x, y - lh * 0.25, enter);
-        y += lh * 0.5;
-      }
+  // 滚动：每念到一组，把这组行移到可视区中间偏上（钉住的签名占顶上一行）
+  const maxScroll = Math.max(0, contentH - CODE_BOX.maxH);
+  // 钉住的签名占的高度（一行签名加下面的细线和空隙）；停下时第一行完整的代码正好贴在它下面
+  const pinZone = lh + size * 0.35;
+  const tops = rows.filter((r) => r.kind === "line").map((r) => r.y - size);
+  const targetOf = (m) => {
+    const ys = [...m.hit].map(lineY);
+    const mid = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const raw = Math.min(maxScroll, Math.max(0, mid - CODE_BOX.maxH * 0.45));
+    if (raw <= 0) return 0;
+    const fits = tops.map((y) => y - pinZone).filter((v) => v > 0 && v <= maxScroll + lh * 0.3);
+    if (!fits.length) return raw;
+    return fits.reduce((best, v) => (Math.abs(v - raw) < Math.abs(best - raw) ? v : best));
+  };
+  let scroll = 0;
+  if (scrolls) for (const m of marks) scroll = lerp(scroll, targetOf(m), ease.inOutCubic(ramp(t, m.at - 0.1, m.at - 0.1 + SCROLL_SECS)));
+  // 钉住的签名：可视区顶上已经滚出去的最后一个签名，连同它的多行参数；
+  // 下一个签名已经到了顶上一行时不钉，直接看到它
+  let pin = [];
+  if (scrolls && scroll > 0) {
+    let sig = -1;
+    for (let i = 0; i < lines.length; i++) if (isSig(i) && lineY(i) - size < scroll + lh * 0.3) sig = i;
+    if (sig >= 0) {
+      pin = [sig];
+      // Python 的多行参数取到冒号为止
+      if (!(lines[sig].src ?? file).endsWith(".sql")) while (pin.length < 6 && !/:\s*(#.*)?$/.test(lines[pin[pin.length - 1]].text) && pin[pin.length - 1] + 1 < lines.length) pin.push(pin[pin.length - 1] + 1);
+      const next = lines.findIndex((l, i) => i > pin[pin.length - 1] && isSig(i));
+      if (next >= 0 && lineY(next) - size - scroll < pin.length * lh + pinZone) pin = [];
+      if (lineY(sig) - size >= scroll) pin = [];  // 签名本身还整行露着
     }
+  }
+
+  const drawLine = (l, i, by, enter) => {
     // 透明度：没亮任何行时全亮；亮了一组时，组里的行 1、其余 0.45（再淡投影上就看不清上下文）
     const alphaOf = (kk) => (kk < 0 ? 1 : lit(i, kk) ? 1 : 0.45);
     const alpha = lerp(alphaOf(k - 1 >= -1 ? k - 1 : -1), alphaOf(k), blend);
@@ -652,17 +736,59 @@ function drawCodePage(ctx, id, p, t, boxW, key = id) {
     ctx.globalAlpha *= alpha;
     // 太长的行裁在版面右边缘
     ctx.beginPath();
-    ctx.rect(CODE_BOX.x - 10, y - lh, boxW + 20, lh * 1.4);
+    ctx.rect(CODE_BOX.x - 10, by - lh, boxW + 20, lh * 1.4);
     ctx.clip();
-    riseSegs(ctx, segs, CODE_BOX.x, y, enter);
+    riseSegs(ctx, segs, CODE_BOX.x, by, enter);
     ctx.restore();
     // 亮着的行，行号左边一道朱红竖条
     if (on && enter > 0) {
       ctx.fillStyle = COLOR.acc;
-      ctx.fillRect(CODE_BOX.x - 22, y - size * 0.95, 4, lh * 0.95 * blend * ease.outQuint(enter));
+      ctx.fillRect(CODE_BOX.x - 22, by - size * 0.95, 4, lh * 0.95 * blend * ease.outQuint(enter));
     }
-    y += lh;
-  });
+  };
+
+  const pinH = pin.length * lh;
+  const pinBottom = pinH;
+  const top = CODE_BOX.y;
+  ctx.save();
+  if (scrolls) {
+    // 钉住的签名下面留一点空：正在滚出去的行在细线以下就裁掉
+    const clipTop = pin.length ? pinBottom + size * 0.35 : -size * 0.2;
+    ctx.beginPath();
+    ctx.rect(CODE_BOX.x - 40, top + clipTop, boxW + 80, CODE_BOX.maxH - clipTop + size * 0.4);
+    ctx.clip();
+  }
+  for (const r of rows) {
+    const by = top + r.y - scroll;
+    if (scrolls && (by < top - lh || by > top + CODE_BOX.maxH + lh * 2)) continue;
+    // 进场按在可视区里的位置排先后，滚出来的行不再重新升起
+    const order = Math.max(0, (by - top) / lh);
+    const enter = ramp(t, t0 + 0.3 + order * 0.025, t0 + 0.7 + order * 0.025);
+    if (r.kind === "file") {
+      riseSegs(ctx, [{ text: lines[r.i].file, family: FONT.code, size: Math.min(20, size * 0.9), weight: 500, color: COLOR.dim }], CODE_BOX.x, by, enter);
+    } else if (r.kind === "gap") {
+      riseSegs(ctx, [{ text: "⋯", family: FONT.code, size, weight: 500, color: COLOR.dim }], CODE_BOX.x, by, enter);
+    } else {
+      drawLine(lines[r.i], r.i, by, enter);
+    }
+  }
+  ctx.restore();
+  // 钉住的签名和下面一道细线
+  if (pin.length) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(CODE_BOX.x - 40, top - size * 0.2, boxW + 80, pinBottom + size * 0.3);
+    ctx.clip();
+    pin.forEach((i, j) => drawLine(lines[i], i, top + size + j * lh, 1));
+    ctx.restore();
+    ctx.fillStyle = COLOR.line;
+    ctx.fillRect(CODE_BOX.x, top + pinBottom + size * 0.15, boxW, 1.5);
+  }
+  // 滚动时可视区上下边缘：还有代码的一侧画一道细线
+  if (scrolls && scroll < maxScroll - 1) {
+    ctx.fillStyle = COLOR.line;
+    ctx.fillRect(CODE_BOX.x, top + CODE_BOX.maxH + size * 0.3, boxW, 1.5);
+  }
 }
 
 // ---------- 右边的结果 ----------
@@ -671,9 +797,32 @@ const codeMono = (text, size, color = COLOR.ink, weight = 500) => ({ text, famil
 const up = (t, at, d = 0.4) => ramp(t, at, at + d);
 
 // 2-2：单路的请求一条接一条、失败了加倍等待；多路并发后四条轨道交错发出
+// 2-2 开头：两类数据来源，念到哪个升起哪行；讲爬取时整块升出
+function drawSourceList(ctx, t) {
+  const id = "2-2";
+  const out = up(t, word(id, "由于爬取") - 0.5, 0.4);
+  if (out >= 1) return;
+  const groups = [
+    { title: "销量数据", at: word(id, "销量数据"), y: 250, color: COLOR.acc,
+      rows: SALES_SRC.map((s, i) => ({ ...s, at: word(id, ["2018", "Gamalytic", "人工核实"][i]) })) },
+    { title: "特征数据", at: word(id, "特征数据"), y: 500, color: COLOR.ink,
+      rows: PUB_SRC.map((s, i) => ({ ...s, at: word(id, ["游戏详情", "评测，", "评测，", "价格历史", "在线人数"][i]) + (i === 2 ? 0.25 : 0) })) },
+  ];
+  for (const g of groups) {
+    riseSegs(ctx, [cjk(g.title, 26, g.color, 700)], RX, g.y, up(t, g.at), out);
+    growLine(ctx, [[RX, g.y + 18], [RX + 480, g.y + 18]], ease.outQuint(up(t, g.at, 0.6)) * (1 - out), { color: COLOR.line, width: 2 });
+    g.rows.forEach((r, i) => {
+      const y = g.y + 64 + i * 46;
+      riseSegs(ctx, [cjk(`${r.name[0]} ${r.name[1]}`, 22)], RX, y, up(t, r.at), out);
+      if (r.n != null) riseSegs(ctx, [num(String(r.n), 26), cjk(" 款", 20, COLOR.dim)], RX + 480, y, up(t, r.at + 0.1), out, "right");
+    });
+  }
+}
+
 function drawRate(ctx, t) {
   const id = "2-2";
-  const t0 = s0(id) + 0.5;
+  drawSourceList(ctx, t);
+  const t0 = word(id, "由于爬取");
   const unstable = word(id, "不稳定");
   const widen = word(id, "提高两次请求间隔");
   const backoff = word(id, "依次用");
@@ -831,10 +980,11 @@ function drawConditions(ctx, t) {
     riseSegs(ctx, [cjk(text, 26)], RX + 30, y, p);
     riseSegs(ctx, [codeMono(how, 20, COLOR.acc, 600)], RX + 470, y, up(t, how === "JOIN" ? join + i * 0.15 : where), 0, "right");
   });
+  // 三类先随开头一句升起，行数在条件讲完后滚出
   const rows = [["训练", FACTS.train, join + 0.6], ["校准", FACTS.calib, where + 0.5], ["查询", FACTS.query, where + 0.8]];
   rows.forEach(([name, n, at], i) => {
     const y = 640 + i * 90;
-    riseSegs(ctx, [cjk(name, 26, COLOR.dim)], RX, y, up(t, at));
+    riseSegs(ctx, [cjk(name, 26, COLOR.dim)], RX, y, up(t, word(id, name)));
     riseSegs(ctx, numUnit(rolled(n, up(t, at, 1.0)), "行", 48, i === 0 ? COLOR.acc : COLOR.ink), RX + 100, y, up(t, at));
   });
 }
@@ -954,6 +1104,11 @@ function drawSchemaKeys(ctx, t) {
     riseSegs(ctx, [codeMono(name, 26, acc ? COLOR.acc : COLOR.ink, 600)], RX + 24, y + 48, ramp(t, at + 0.15, at + 0.55));
     if (tag) riseSegs(ctx, [codeMono(tag, 18, COLOR.dim)], RX + 400, y + 46, ramp(t, at + 0.3, at + 0.7), 0, "right");
   };
+  // 开头一句：数仓规模，讲建表时升出
+  const scale = word(id, "十一张表");
+  const gone = up(t, word(id, "建表语句") - 0.5, 0.4);
+  riseSegs(ctx, numUnit(rolled(11, up(t, scale, 0.8)), "张表", 64), RX, 400, up(t, scale), gone);
+  riseSegs(ctx, numUnit(rolled(362, up(t, word(id, "三百六十余万行"), 1.0)), "万行", 64), RX, 520, up(t, word(id, "三百六十余万行")), gone);
   box("dim_game", 230, fk, false, "PK appid");
   box("fact_sales", 470, pk, true, "PK sample_id");
   riseSegs(ctx, [codeMono("UNIQUE (appid, cutoff_date)", 18, COLOR.acc)], RX + 60, 586, ramp(t, uq, uq + 0.4));
@@ -1173,11 +1328,12 @@ const RESULTS = {
   "4-11": (c, t) => drawViewBoard(c, t, "4-11"), "4-12": (c, t) => drawViewBoard(c, t, "4-12"),
   "5-2": drawCandidates, "5-3": drawRefresh,
 };
+if (typeof INSERT_RESULTS !== "undefined") Object.assign(RESULTS, INSERT_RESULTS);
 
 // 代码镜在下一镜开头 0.4 秒里整屏升出去
 function drawCode(ctx, chart, t) {
   for (const id of Object.keys(CODE_SHOTS)) {
-    if (!visible(id, t)) continue;
+    if (!inStory(id) || !visible(id, t)) continue;
     withExit(ctx, exitOf(id, t), () => {
       drawCodePanel(ctx, id, t);
       const right = CODE_SHOTS[id].right;

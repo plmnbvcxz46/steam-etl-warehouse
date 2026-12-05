@@ -17,7 +17,7 @@
 // 构建目录里要先有 data.json（export_data.py 导出）、fonts/（NotoSansSC.ttf、Inter.ttf、JetBrainsMono.ttf），
 // 录数仓那几镜还要 img/ 下的 FineBI 截图（见 script.md 制作要点）。
 // 有配音（voice.py 合成，在 voice/）时按配音排时间、成片带声音，
-// 每镜旁边还存一份同样长的配音轨 2-05.voice.wav 和音效轨 2-05.sfx.wav，assemble.sh 拼整片的声音用；
+// 每镜旁边还存一份同样长的配音轨 2-05.voice.wav 和音效轨 2-05.sfx.wav，assemble.py 拼整片的声音用；
 // 没有配音就按估算的语速排、成片无声。
 // 每镜录在 shots/（2-05.mp4）；这几镜拼起来的分段成片（name.mp4、.srt、.txt）写在 out/；
 // 第五块网页录屏的长度和点击时刻从 rec/ 读（record.mjs 写的）。
@@ -63,11 +63,11 @@ const WEBCODECS_HW = "prefer-software";
 const RATE = 4.2;  // 估算用：每秒念几个“字”，约每分钟 250 字
 
 // 每镜在旁白前后留的时间（秒），给画面动作让出空间。没写的用默认值
-// 片头：镜 1-1 标题卡之前先出 3 秒片名（film.js 的 drawChapter）；每块第一镜开头 2 秒是标题卡
+// 片头：镜 1-4 标题卡之前先出 3 秒片名（film.js 的 drawChapter）；每块第一镜开头 2 秒是标题卡
 const OPENING = 3.0;
 const LEAD = {
-  "1-1": 2.6 + OPENING, "2-1": 2.3, "4-1": 2.4, "5-1": 2.8, "5-2": 0.7, "5-3": 0.7, "5-5": 0.6, "5-6": 0.7,
-  "3-1": 2.7, "3-2": 1.1, "3-4": 0.7, "3-5": 0.8, "3-6": 0.5, "3-7": 0.6, "3-10": 1.0, "3-13": 0.9, "3-14": 0.9,
+  "1-4": 2.6 + OPENING, "2-1": 2.3, "2-2": 3.3, "4-1": 2.4, "4-3": 3.4, "5-1": 2.8, "6-1": 3.3, "5-2": 0.7, "5-3": 0.7, "5-5": 0.6, "5-6": 0.7,
+  "3-1": 0.8, "3-2": 1.1, "3-4": 0.7, "3-5": 0.8, "3-6": 0.5, "3-7": 0.6, "3-10": 1.0, "3-13": 0.9, "3-14": 0.9,
   "3-16": 0.8, "3-17": 0.8, "3-18": 1.1, "3-22": 0.7, "3-23": 0.8, "3-24": 0.9,
 };   // 开口前
 const EXTRA = {
@@ -83,8 +83,10 @@ const leadOf = (s) => LEAD[s.id] ?? (s.board === 3 ? 0.35 : s.kind ? 1.0 : 0.35)
 const extraOf = (s) => EXTRA[s.id] ?? (s.board === 3 ? 0.35 : s.kind ? 2.0 : 0.9);
 
 // 选了哪几镜、在哪一页
+// 选镜写 script.md 的镜号（“1-4”），或画面代码的板块号（“3” 是建模那一页）
+const SHOT_IDS = JSON.parse(readFileSync(join(HERE, "shot_ids.json"), "utf8"));
 const SPEC = process.argv[3] ?? "";
-const pick = (s, spec) => !spec || spec.split(",").some((p) => p === String(s.board) || p === s.id);
+const pick = (s, spec) => !spec || spec.split(",").some((p) => (p.includes("-") ? s.label === p : String(s.board) === p));
 // 第五块网页录屏的实际长度：--timeline 时不读（录之前要的是计划的时间表）
 const REC_PATH = join(resolve(process.argv[2]), "rec", "rec_shots.json");
 const REC = !process.argv.includes("--timeline") && existsSync(REC_PATH) ? JSON.parse(readFileSync(REC_PATH, "utf8")) : { lens: {} };
@@ -110,20 +112,28 @@ function speechWeights(text) {
 
 // 每镜写成“**镜 2-4（S 秒）**”，代码镜、步骤镜在秒数前标“代码”“步骤”，下面一行“- 旁白：……”。
 // 返回 [{id: "2-4", board: 2, seq: 4, kind: "代码" | "步骤" | null, voice}]
+// 读 script.md 与 tools/unused_shots.md（unused: true）。script.md 的镜号经 shot_ids.json 换成画面代码的镜号，原号留在 label
 function readScript() {
-  const text = readFileSync(join(VIDEO, "script.md"), "utf8");
   const shots = [];
-  let head = null;
-  for (const line of text.split("\n")) {
-    const m = line.match(/^\*\*镜 (\d+)-(\d+)（(代码|步骤)?/);
-    if (m) head = { id: `${m[1]}-${m[2]}`, board: Number(m[1]), seq: Number(m[2]), kind: m[3] ?? null };
-    const voice = line.match(/^- 旁白：(.+)$/);
-    if (voice && head) {
-      shots.push({ ...head, voice: voice[1].trim() });
-      head = null;
+  for (const [path, unused] of [[join(VIDEO, "script.md"), false], [join(HERE, "unused_shots.md"), true]]) {
+    let head = null;
+    for (const line of readFileSync(path, "utf8").split("\n")) {
+      const m = line.match(/^\*\*镜 (\d+)-(\d+)（(代码|步骤)?/);
+      if (m) {
+        const label = `${m[1]}-${m[2]}`;
+        const id = unused ? label : SHOT_IDS[label];  // 非成片镜本来就是画面代码的镜号
+        if (!id) throw new Error(`shot_ids.json 里没有镜 ${label}`);
+        const [board, seq] = id.split("-").map(Number);
+        head = { id, board, seq, kind: m[3] ?? null, unused, label: unused ? null : label };
+      }
+      const voice = line.match(/^- 旁白：(.+)$/);
+      if (voice && head) {
+        shots.push({ ...head, voice: voice[1].trim() });
+        head = null;
+      }
     }
   }
-  return shots;
+  return shots.sort((a, b) => a.board - b.board || a.seq - b.seq);
 }
 // 文件名：2-05
 const stemOf = (s) => `${s.board}-${String(s.seq).padStart(2, "0")}`;
@@ -326,7 +336,7 @@ function run(cmd, args) {
 // ---------- 声音 ----------
 
 // 拼出一段和画面一样长的配音：每镜的音频放到它在镜内的时刻，前后补静音，截成正好一镜长，再一镜接一镜。
-// norm：接好后统一响度。单镜的配音轨不统一，留给 assemble.sh 拼好整片后一起统一
+// norm：接好后统一响度。单镜的配音轨不统一，留给 assemble.py 拼好整片后一起统一
 async function buildAudio(shots, outPath, norm = true) {
   const args = ["-y", "-loglevel", "error"];
   const filters = [];
@@ -480,14 +490,16 @@ if (process.argv.includes("--timeline")) {
   writeFileSync(timelinePath, JSON.stringify(all.map(({ id, n, start, secs, voice, times }) => ({ id, n, start, secs, voice, times }))));
   process.exit(0);
 }
-for (const s of chosen) console.log(`镜 ${s.id}：${s.start.toFixed(2)} 秒起，${s.secs.toFixed(2)} 秒`);
-// 章节：script.md 那一片三块，建模那一片一块。序号用阿拉伯数字，和左上角的小标签一致
-// 代码镜不出标题卡（card: false），左上角的小标签跟它插进去的那一块
+for (const s of chosen) console.log(`镜 ${s.label ?? s.id}：${s.start.toFixed(2)} 秒起，${s.secs.toFixed(2)} 秒`);
+// 章节按 PPT 五部分；card: false 只出左上角小标签
 const chapters = PAGE === "film2"
-  ? [{ from: 101, no: "01", name: "背景", opening: OPENING, title: ["基于 ETL 的 Steam 游戏销量估算与分析系统", "高级数据库技术与应用　软工2405 第03组"] },
-    { from: 201, no: "02", name: "爬取" }, { from: 401, no: "04", name: "数仓" }, { from: 501, no: "05", name: "查询" }]
-  : [{ from: 1, no: "03", name: "建模预测" }];
-const cuts = [];
+  ? [{ from: 104, no: "00", name: "项目概况", opening: OPENING, title: ["基于 ETL 的 Steam 游戏销量估算与分析系统", "Java Web后端开发技术　软工2405 第06组"] },
+    { from: 202, no: "01", name: "数据" }, { from: 403, no: "03", name: "演示" },
+    { from: 507, no: "04", name: "总结", card: false },
+    { from: 601, no: "02", name: "分析与建模" }]
+  : [{ from: 1, no: "01", name: "数据", card: false }, { from: 7, no: "02", name: "分析与建模", card: false }];
+// 不留退场：插入镜和非成片镜
+const cuts = PAGE === "film2" ? all.filter((s) => s.board >= 6 || s.unused).map((s) => s.id) : [];
 const { browser, page } = await openFilm(buildDir, { shots: all, chapters, rec: REC, cuts }, PAGE);
 // --eval "<代码>"：打开页面后先执行一段代码，出样品时切换画法用，比如 --eval "BOX_STYLE='slant'"
 const evalIndex = process.argv.indexOf("--eval");
@@ -534,10 +546,10 @@ if (process.argv.includes("--beats")) {
     const timesOf = (shot) => createHash("sha1").update(shot.times.map((t) => (t - shot.start).toFixed(3)).join(",")).digest("hex").slice(0, 12);
     const keyOf = (shot) => JSON.stringify({ secs: shot.secs, voice: shot.voice, times: timesOf(shot), enc: option("--enc", "webcodecs"), data: dataHash, rec: REC_LENS[shot.id] ?? null, ...(PAGE === "film2" ? { board: REC.board ?? null, result: REC.result ?? null } : {}) });
     const keyPath = (shot) => outOf(shot).replace(/\.mp4$/, ".key.json");
-    const fresh = (shot) => force !== "all" && !force.split(",").includes(shot.id)
+    const fresh = (shot) => force !== "all" && !force.split(",").includes(shot.label)
       && existsSync(outOf(shot)) && existsSync(keyPath(shot)) && readFileSync(keyPath(shot), "utf8") === keyOf(shot);
     const reused = chosen.filter(fresh);
-    if (reused.length) console.log(`复用已录好的 ${reused.length} 镜：${reused.map((s) => s.id).join(", ")}`);
+    if (reused.length) console.log(`复用已录好的 ${reused.length} 镜：${reused.map((s) => s.label ?? s.id).join(", ")}`);
     // 长镜先录，N 个浏览器从同一个队列里取镜，谁空了谁取下一镜
     const queue = chosen.filter((s) => !fresh(s)).sort((a, b) => b.secs - a.secs);
     const jobs = Math.min(JOBS, queue.length);
@@ -555,7 +567,7 @@ if (process.argv.includes("--beats")) {
         await renderShot(p, shot, outOf(shot));
         writeFileSync(keyPath(shot), keyOf(shot));
         frames += Math.round(shot.secs * FPS);
-        console.log(`镜 ${shot.id} 录完，${((Date.now() - t0) / 1000).toFixed(0)} 秒；剩 ${queue.length} 镜`);
+        console.log(`镜 ${shot.label ?? shot.id} 录完，${((Date.now() - t0) / 1000).toFixed(0)} 秒；剩 ${queue.length} 镜`);
       }
     }));
     const secs = (Date.now() - began) / 1000;
@@ -589,7 +601,7 @@ if (process.argv.includes("--beats")) {
     buildSfx(inRange, sounds, from, secs, sfx);
     await mixAll(wav, sfx, music, from, secs, mixed);
     await mux(silent, mixed, final);
-    // 每镜的配音轨、音效轨：和这一镜的画面一样长，assemble.sh 按插镜顺序拼
+    // 每镜的配音轨、音效轨：和这一镜的画面一样长，assemble.py 按插镜顺序拼
     await Promise.all(chosen.map(async (shot) => {
       const base = outOf(shot).replace(/\.mp4$/, "");
       await buildAudio([shot], `${base}.voice.wav`, false);

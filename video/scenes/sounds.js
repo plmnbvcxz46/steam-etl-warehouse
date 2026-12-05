@@ -24,7 +24,5 @@ const SOUNDS = {
   riser: null,
 };
 
-// 背景音乐：整片从头铺到尾，不够长就循环。lufs 是没有人声时的响度，有人声时还会自动再压低一截。
-// 成片不用（agy 对比过：教室里人声清楚最要紧，音效已经撑起节奏）；要试就 --eval "MUSIC = {...}"
+// 背景音乐：{ file, lufs }，整片铺底，有人声时自动压低。成片不用
 let MUSIC = null;
-const MUSIC_TRIED = { file: "music/in-the-lobby.ogg", lufs: -26 };

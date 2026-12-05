@@ -28,7 +28,12 @@ SAMPLE_RATE = 48000
 # 拆成字母就逐个念。只改送去合成的文字，字幕和屏幕字照原文
 SPEAK = {"SQLite": "S Q Lite", "etl_log": "E T L log", "v_market": "v market", "PyMySQL": "派 MySQL", "FineBI": "Fine BI", "raw": "R A W",
          # 多音字：“校”在“校准”里读 jiào，合成常读成 xiào，换同音字
-         "校准": "较准"}
+         "校准": "较准",
+         # 插入代码镜里的函数名：点和下划线会被念成符号，按读法拆开
+         "np.percentile": "N P percentile", "plt.figure": "P L T figure", "add_gridspec": "add grid spec",
+         "bar_label": "bar label", "savefig": "save fig", "pd.concat": "P D concat", "to_numpy": "to numpy",
+         "polyfit": "poly fit", "groupby": "group by",
+         "np.digitize": "N P digitize", "column_stack": "column stack", "np.linalg.lstsq": "N P linalg L S T S Q"}
 
 # 念到某句后停一下（秒）：镜号 → [(停在哪句后面, 停多久)]。画面要的时间比旁白长时用，只停在句号后面，
 # 停顿插在这句之后的静音里，后面的字和动作整体往后挪
@@ -49,23 +54,27 @@ def speakable(text):
 
 def read_narration():
     """取镜号和旁白，和 render.mjs 的 readScript 读法一致：
-    “**镜 2-4（…）**”下面一行“- 旁白：……”。返回 {(板块, 序号): 旁白}。"""
+    “**镜 2-4（…）**”下面一行“- 旁白：……”。读 script.md 与 unused_shots.md；script.md 的镜号经 shot_ids.json
+    换成画面代码的镜号。返回 {(板块, 序号): 旁白}。"""
+    ids = json.loads((HERE / "shot_ids.json").read_text(encoding="utf8"))
     shots = {}
-    sid = None
-    for line in (HERE.parent / "script.md").read_text(encoding="utf8").splitlines():
-        head = re.match(r"^\*\*镜 (\d+)-(\d+)", line)
-        if head:
-            sid = (int(head[1]), int(head[2]))
-        voice = re.match(r"^- 旁白：(.+)$", line)
-        if voice and sid is not None:
-            shots[sid] = voice[1].strip()
-            sid = None
+    for path, mapped in ((HERE.parent / "script.md", True), (HERE / "unused_shots.md", False)):
+        sid = None
+        for line in path.read_text(encoding="utf8").splitlines():
+            head = re.match(r"^\*\*镜 (\d+-\d+)", line)
+            if head:
+                sid = tuple(map(int, (ids[head[1]] if mapped else head[1]).split("-")))
+            voice = re.match(r"^- 旁白：(.+)$", line)
+            if voice and sid is not None:
+                shots[sid] = voice[1].strip()
+                sid = None
     return shots
 
 
 def chosen(sid, spec):
-    """spec 是逗号分隔的板块（“2”）或镜（“4-5”），空的就是全部。"""
-    return not spec or any(p in (str(sid[0]), f"{sid[0]}-{sid[1]}") for p in spec.split(","))
+    """spec 是逗号分隔的 script.md 镜号（“1-4”），空的就是全部。"""
+    ids = json.loads((HERE / "shot_ids.json").read_text(encoding="utf8"))
+    return not spec or any(ids.get(p) == f"{sid[0]}-{sid[1]}" for p in spec.split(","))
 
 
 # ---------- 合成 ----------
